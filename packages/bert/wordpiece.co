@@ -1,0 +1,261 @@
+--- `use bert.wordpiece`: BERT's tokenizer (Devlin et al., 2018), as
+--- Hugging Face's BertTokenizerFast runs it. A text becomes ids in four
+--- steps:
+---
+--- 1. the special pieces written in it (`[CLS]`, `[SEP]`, `[PAD]`, `[UNK]`,
+---    `[MASK]`) are taken whole;
+--- 2. the rest is cleaned: control characters dropped, every whitespace a
+---    space, a Chinese character set apart by spaces and, for an uncased
+---    vocabulary, each character decomposed (Unicode's canonical
+---    decomposition, Hangul's syllables by rule), its nonspacing marks
+---    dropped (`é` is `e`), and the text lowercased;
+--- 3. it is split at spaces, and each punctuation character is a word of
+---    its own;
+--- 4. each word is cut into the longest pieces the vocabulary holds, from
+---    its start, a piece after the first written `##piece`; a word with a
+---    part the vocabulary lacks, or of more than 100 characters, is
+---    `[UNK]`.
+---
+---     tk = wordpiece.load['vocab.txt'][0]
+---     wordpiece.ids[tk, 'Hello, world!']     --- [101, 7592, 1010, 2088, 999, 102]
+---
+--- Unicode's tables are bert.tables' (written from Python's unicodedata).
+--- Where this differs from the reference: a capital sigma ending a word
+--- lowercases to `σ`, as Crow's `lower` answers, where Rust's answers `ς`.
+use math as m
+use io, bits
+use tables
+
+--- a vocabulary read: each piece's id, the pieces by id, whether text is
+--- lowercased and its accents dropped, the special pieces' ids and
+--- Unicode's tables
+struct Tokenizer [index, words, uncased, unk, cls, sep, pad, mask, puncts, blanks, ctrls, accents, decs, flat, ends]
+
+--- load[path, uncased]: the tokenizer of a vocabulary file, a piece a line
+--- (a BERT model's vocab.txt), as the first item of a list
+fn load[path, uncased = true]
+    index = map[none = -1]
+    words = []
+    for w in io.lines[path]
+        if w ne ''
+            index[w] = len[words]
+            words = push[words, w]
+    for s in ['[UNK]', '[CLS]', '[SEP]', '[PAD]', '[MASK]']
+        if index[s] lt 0
+            halt['wordpiece: the vocabulary `path` has no `s`']
+    return [Tokenizer[index, words, uncased, index['[UNK]'], index['[CLS]'], index['[SEP]'], index['[PAD]'], index['[MASK]'], tables.punctuation[], tables.spaces[], tables.controls[], tables.marks[], tables.decomposed[], tables.pieces[], tables.stops[]]]
+
+--- whether a code point lies in a table of ranges
+fn _in[table, c]
+    lo = 0
+    hi = len[table] / 2 - 1
+    while lo lte hi
+        mid = (lo + hi) / 2
+        if c lt table[mid * 2]
+            hi = mid - 1
+        else
+            if c gt table[mid * 2 + 1]
+                lo = mid + 1
+            else
+                return true
+    return false
+
+--- where a code point lies in a table of code points in order, or -1
+fn _at[codes, c]
+    lo = 0
+    hi = len[codes] - 1
+    while lo lte hi
+        mid = (lo + hi) / 2
+        if codes[mid] eq c
+            return mid
+        if codes[mid] lt c
+            lo = mid + 1
+        else
+            hi = mid - 1
+    return -1
+
+--- a Chinese character: the CJK ideographs' blocks
+fn _cjk[c]
+    if c lt 13312
+        return false
+    return (c gte 19968 and c lte 40959) or (c gte 13312 and c lte 19903) or (c gte 131072 and c lte 173791) or (c gte 173824 and c lte 177983) or (c gte 177984 and c lte 178207) or (c gte 178208 and c lte 183983) or (c gte 63744 and c lte 64255) or (c gte 194560 and c lte 195103)
+
+--- a character decomposed, its marks dropped
+fn _plain[tk, ch, c]
+    if c gte 44032 and c lte 55203
+        s = c - 44032
+        lead = char[4352 + s / 588]
+        vowel = char[4449 + (s % 588) / 28]
+        if s % 28 eq 0
+            return '`lead``vowel`'
+        tail = char[4519 + s % 28]
+        return '`lead``vowel``tail`'
+    if _in[tk.accents, c]
+        return ''
+    k = _at[tk.decs, c]
+    if k lt 0
+        return ch
+    out = ['']
+    for i in range[tk.ends[k], tk.ends[k + 1]]
+        out = push[out, char[tk.flat[i]]]
+    return join[out, '']
+
+--- cleaned[tk, text]: step 2, the text as the vocabulary's pieces are
+--- written
+fn cleaned[tk, text]
+    out = ['']
+    for ch in split[text, '']
+        c = code[ch]
+        if c lt 128
+            if c eq 9 or c eq 10 or c eq 13 or c eq 32
+                out = push[out, ' ']
+            else
+                if c gte 32 and c ne 127
+                    out = push[out, ch]
+        else
+            if c ne 65533 and not _in[tk.ctrls, c]
+                if _in[tk.blanks, c]
+                    out = push[out, ' ']
+                else
+                    piece = ch
+                    if tk.uncased
+                        piece = _plain[tk, ch, c]
+                    if _cjk[c]
+                        out = push[out, ' ']
+                        out = push[out, piece]
+                        out = push[out, ' ']
+                    else
+                        out = push[out, piece]
+    joined = join[out, '']
+    if tk.uncased
+        return lower[joined]
+    return joined
+
+fn _punct[tk, c]
+    if c lt 128
+        return (c gte 33 and c lte 47) or (c gte 58 and c lte 64) or (c gte 91 and c lte 96) or (c gte 123 and c lte 126)
+    return _in[tk.puncts, c]
+
+--- step 3: a cleaned text's words, each punctuation character one
+fn _words[tk, text]
+    out = ['']
+    out = slice[out, 0, 0]
+    cur = ['']
+    cur = slice[cur, 0, 0]
+    for ch in split[text, '']
+        if ch eq ' '
+            if len[cur] gt 0
+                out = push[out, join[cur, '']]
+                cur = slice[cur, 0, 0]
+        else
+            if _punct[tk, code[ch]]
+                if len[cur] gt 0
+                    out = push[out, join[cur, '']]
+                    cur = slice[cur, 0, 0]
+                out = push[out, ch]
+            else
+                cur = push[cur, ch]
+    if len[cur] gt 0
+        out = push[out, join[cur, '']]
+    return out
+
+--- step 4: a word's pieces' ids
+fn _cut[tk, word]
+    cs = split[word, '']
+    if len[cs] gt 100
+        return [tk.unk]
+    out = [0]
+    out = slice[out, 0, 0]
+    at = 0
+    while at lt len[cs]
+        stop = len[cs]
+        got = -1
+        while stop gt at and got lt 0
+            piece = join[slice[cs, at, stop], '']
+            if at gt 0
+                piece = '##`piece`'
+            if piece in tk.index
+                got = tk.index[piece]
+            else
+                stop = stop - 1
+        if got lt 0
+            return [tk.unk]
+        out = push[out, got]
+        at = stop
+    return out
+
+--- pieces[tk, text]: the ids of a text's pieces, with no `[CLS]` before
+--- them and no `[SEP]` after
+fn pieces[tk, text]
+    --- step 1: the text cut at its special pieces, each part with the
+    --- special piece's id that follows it (-1: none)
+    parts = [text]
+    after = [-1]
+    for s in ['[UNK]', '[CLS]', '[SEP]', '[PAD]', '[MASK]']
+        np = ['']
+        np = slice[np, 0, 0]
+        na = [0]
+        na = slice[na, 0, 0]
+        for i in range[len[parts]]
+            cut = split[parts[i], s]
+            for j in range[len[cut]]
+                np = push[np, cut[j]]
+                if j lt len[cut] - 1
+                    na = push[na, tk.index[s]]
+                else
+                    na = push[na, after[i]]
+        parts = np
+        after = na
+    out = [0]
+    out = slice[out, 0, 0]
+    for i in range[len[parts]]
+        for word in _words[tk, cleaned[tk, parts[i]]]
+            for id in _cut[tk, word]
+                out = push[out, id]
+        if after[i] gte 0
+            out = push[out, after[i]]
+    return out
+
+--- ids[tk, text, most]: a text's ids as a model reads them: `[CLS]`, its
+--- pieces, `[SEP]`; at most `most` ids, the pieces past them dropped
+fn ids[tk, text, most = 512]
+    out = [tk.cls]
+    for id in pieces[tk, text]
+        if len[out] lt most - 1
+            out = push[out, id]
+    return push[out, tk.sep]
+
+--- shown[tk, ids]: the pieces of ids, a space between them
+fn shown[tk, given]
+    out = ['']
+    out = slice[out, 0, 0]
+    for id in given
+        out = push[out, tk.words[id]]
+    return join[out, ' ']
+
+--- texts' ids as a model reads a batch: `ids` `[texts, longest]`, the
+--- shorter texts filled with `[PAD]`, and `mask`, 1 where a text has an id
+struct Batch [ids, mask]
+
+--- batch[tk, texts, most]: several texts' ids, laid as one matrix
+fn batch[tk, texts, most = 512]
+    rows = [[0]]
+    rows = slice[rows, 0, 0]
+    longest = 0
+    for t in texts
+        row = ids[tk, t, most]
+        longest = max[longest, len[row]]
+        rows = push[rows, row]
+    flat = [0.0]
+    flat = slice[flat, 0, 0]
+    on = [0.0]
+    on = slice[on, 0, 0]
+    for row in rows
+        for j in range[longest]
+            if j lt len[row]
+                flat = push[flat, float[row[j]]]
+                on = push[on, 1.0]
+            else
+                flat = push[flat, float[tk.pad]]
+                on = push[on, 0.0]
+    return Batch[m.reshape[m.tensor[flat], len[texts], longest], m.reshape[m.tensor[on], len[texts], longest]]

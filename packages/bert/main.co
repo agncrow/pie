@@ -1,0 +1,137 @@
+--- `use bert`: a BERT encoder (Devlin et al., 2018) read from a Hugging
+--- Face checkpoint and run as transformers' BertModel runs it in eval: the
+--- word, position and token-type embeddings added and normalized; then
+--- each layer's self-attention over the heads, its output added to the
+--- stream and normalized, and the MLP (GELU), added and normalized
+--- (post-norm). A checkpoint is a folder holding `config.json` and
+--- `model.safetensors`, its tensors by BertModel's names (a `bert.` before
+--- them is read too): BERT itself and the encoders trained from it —
+--- MiniLM, the sentence-transformers models, BGE, E5.
+---
+---     tk = wordpiece.load['bge-small-en-v1.5/vocab.txt'][0]
+---     net = bert.load['bge-small-en-v1.5']
+---     b = wordpiece.batch[tk, ['who directed it?', 'a film about dogs']]
+---     h = bert.hidden[net, b.ids, b.mask]          --- [texts, pieces, width]
+---     e = bert.sentence[net, b.ids, b.mask]        --- [texts, width], each of length 1
+---
+--- The encoder is read, not trained: its numbers are the checkpoint's
+--- tensors by name, with no flat theta for an optimizer to step. Under
+--- crow's `gpu[]` it runs there.
+use math as m
+use nn.functional as F
+use nn.safetensors as st
+use wordpiece
+
+--- an encoder read: its layers, heads and width, the layer norms' epsilon,
+--- what its tensors' names begin with and the tensors by name
+struct Bert [layers, heads, width, eps, prefix, state]
+
+--- load[dir]: the encoder of a checkpoint's folder
+fn load[dir]
+    cfg = json[read['`dir`/config.json']]
+    state = st.load_file['`dir`/model.safetensors']
+    prefix = ''
+    if 'embeddings.word_embeddings.weight' not in state
+        prefix = 'bert.'
+    if '`prefix`embeddings.word_embeddings.weight' not in state
+        halt['bert: `dir`/model.safetensors holds no embeddings.word_embeddings.weight']
+    return Bert[int[cfg.num_hidden_layers], int[cfg.num_attention_heads], int[cfg.hidden_size], float[cfg.layer_norm_eps], prefix, state]
+
+fn _mat[b, name]
+    t = b.state['`b.prefix``name`']
+    return m.reshape[t, t.shape[0], t.shape[1]]
+
+fn _vec[b, name]
+    return m.flatten[b.state['`b.prefix``name`']]
+
+fn _norm[b, x, name]
+    return F.layer_norm[x, [b.width], _vec[b, '`name`.weight'], _vec[b, '`name`.bias'], b.eps]
+
+--- the stream of every piece `[texts · pieces, width]` after the last layer
+fn _stream[b, ids, mask]
+    n = ids.shape[0]
+    t = ids.shape[1]
+    w = b.width
+    d = w / b.heads
+    if d * b.heads ne w
+        halt['bert: the width `w` is no multiple of the heads `b.heads`']
+    at = [0.0]
+    at = slice[at, 0, 0]
+    for i in range[n]
+        for j in range[t]
+            at = push[at, float[j]]
+    kinds = _mat[b, 'embeddings.token_type_embeddings.weight']
+    x = F.embedding[m.flatten[ids], _mat[b, 'embeddings.word_embeddings.weight']] + F.embedding[m.tensor[at], _mat[b, 'embeddings.position_embeddings.weight']] + slice[kinds, 0, 1]
+    x = _norm[b, x, 'embeddings.LayerNorm']
+    --- a piece that is padding is read by no piece
+    away = m.reshape[(mask - 1.0) * 1000000000.0, n, 1, t]
+    scale = 1.0 / m.sqrt[float[d]]
+    for i in range[b.layers]
+        p = 'encoder.layer.`i`'
+        wq = _mat[b, '`p`.attention.self.query.weight']
+        wk = _mat[b, '`p`.attention.self.key.weight']
+        wv = _mat[b, '`p`.attention.self.value.weight']
+        bq = _vec[b, '`p`.attention.self.query.bias']
+        bk = _vec[b, '`p`.attention.self.key.bias']
+        bv = _vec[b, '`p`.attention.self.value.bias']
+        wo = m.transpose[_mat[b, '`p`.attention.output.dense.weight']]
+        seen = m.zeros[n * t, w]
+        for h in range[b.heads]
+            lo = h * d
+            hi = lo + d
+            q = m.reshape[x * m.transpose[slice[wq, lo, hi]] + slice[bq, lo, hi], n, t, d]
+            k = m.reshape[x * m.transpose[slice[wk, lo, hi]] + slice[bk, lo, hi], n, t, d]
+            v = m.reshape[x * m.transpose[slice[wv, lo, hi]] + slice[bv, lo, hi], n, t, d]
+            share = F.softmax[q * m.transpose[k] * scale + away]
+            seen = seen + m.reshape[share * v, n * t, d] * slice[wo, lo, hi]
+        x = _norm[b, x + seen + _vec[b, '`p`.attention.output.dense.bias'], '`p`.attention.output.LayerNorm']
+        mid = F.gelu[x * m.transpose[_mat[b, '`p`.intermediate.dense.weight']] + _vec[b, '`p`.intermediate.dense.bias']]
+        x = _norm[b, x + mid * m.transpose[_mat[b, '`p`.output.dense.weight']] + _vec[b, '`p`.output.dense.bias'], '`p`.output.LayerNorm']
+    return x
+
+--- hidden[b, ids, mask]: every piece's vector after the last layer,
+--- `[texts, pieces, width]` (BertModel's last_hidden_state); `ids` and
+--- `mask` are a wordpiece.batch's
+fn hidden[b, ids, mask]
+    return m.reshape[_stream[b, ids, mask], ids.shape[0], ids.shape[1], b.width]
+
+--- the first piece's vector of each text, `[texts, width]`
+fn _first[b, x, n, t]
+    at = [0.0]
+    at = slice[at, 0, 0]
+    for i in range[n]
+        at = push[at, float[i * t]]
+    return m.onehot[m.tensor[at], n * t] * x
+
+--- pooled[b, ids, mask]: BertModel's pooler_output, `[texts, width]`: the
+--- first piece's vector through the pooler's layer and tanh
+fn pooled[b, ids, mask]
+    x = _first[b, _stream[b, ids, mask], ids.shape[0], ids.shape[1]]
+    return m.tanh[x * m.transpose[_mat[b, 'pooler.dense.weight']] + _vec[b, 'pooler.dense.bias']]
+
+--- sentence[b, ids, mask, pool, unit]: a vector for each text, `[texts,
+--- width]`, as sentence-transformers makes one: the first piece's (`pool =
+--- 'cls'`: BGE) or the mean of the text's pieces' (`'mean'`: MiniLM, E5),
+--- scaled to length 1 unless `unit = false`
+fn sentence[b, ids, mask, pool = 'cls', unit = true]
+    n = ids.shape[0]
+    t = ids.shape[1]
+    x = _stream[b, ids, mask]
+    out = _first[b, x, n, t]
+    if pool eq 'mean'
+        --- row i reads its own text's pieces
+        rows = m.reshape[m.flatten[mask], n * t, 1]
+        own = [0.0]
+        own = slice[own, 0, 0]
+        for i in range[n]
+            for j in range[t]
+                own = push[own, float[i]]
+        out = (m.transpose[m.onehot[m.tensor[own], n]] * (x .* rows)) ./ m.reshape[m.sum[mask, 1], n, 1]
+    else
+        if pool ne 'cls'
+            halt['bert: pool is cls or mean, not `pool`']
+    --- (assigned, not returned from the branch: crow 0.9.0 answers
+    --- an empty tensor for a value returned on one of two paths, compiled)
+    if unit
+        out = F.normalize[out]
+    return out

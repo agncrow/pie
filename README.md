@@ -23,6 +23,7 @@ follows: PyTorch in float64, scikit-learn, scipy, networkx, faiss.
 | [`packages/optimize`](packages/optimize/README.md) | minimisers and roots — scipy.optimize |
 | [`packages/symbolic`](packages/symbolic/README.md) | symbolic regression — PySR |
 | [`packages/gpt`](packages/gpt/README.md) | nanoGPT's model and training on nn, its checkpoints by their names — held to nanoGPT |
+| [`packages/bert`](packages/bert/README.md) | BERT's WordPiece tokenizer and encoder, a pretrained checkpoint (BERT, MiniLM, BGE, E5) read from its folder — held to Hugging Face's `transformers` |
 | [`packages/graph`](packages/graph/README.md) | graphs, paths, ranks — networkx |
 | [`packages/retrieval`](packages/retrieval/README.md) | TF-IDF and BM25 — scikit-learn, rank_bm25 |
 | [`packages/vectors`](packages/vectors/README.md) | an exact vector index — faiss |

@@ -1,0 +1,71 @@
+--- The package held to Hugging Face (reference/reference.py): the ids
+--- BertTokenizerFast gives each of the reference's sentences over
+--- bert-base-uncased's vocabulary — accents, punctuation, Chinese and
+--- Korean, special pieces written in the text, a word too long — exactly;
+--- and, for a BertModel of two layers drawn from seed 0, the last hidden
+--- states and the pooler's output of a padded batch of three sentences, to
+--- 1e-9 (a matrix product's accumulation order is the BLAS's own).
+use math
+use nn.safetensors
+use io
+use main, wordpiece
+
+fn tokenizer[]
+    return wordpiece.load['packages/bert/reference/data/vocab.txt'][0]
+
+fn apart[a, b]
+    return math.max[math.abs[a - b]]
+
+--- every sentence's ids are the reference's, but the one whose capital
+--- sigma ends a word (the difference the package states)
+test the_ids_are_hugging_faces[]
+    tk = tokenizer[]
+    rows = io.lines['packages/bert/reference/expected/pieces.txt']
+    same = 0
+    other = 0
+    for i in range[len[rows] / 2]
+        text = str[json[rows[i * 2]]]
+        want = [0]
+        want = slice[want, 0, 0]
+        for piece in split[rows[i * 2 + 1], ' ']
+            want = push[want, int[piece]]
+        if wordpiece.ids[tk, text] eq want
+            same = same + 1
+        else
+            other = other + 1
+            log['differs:', text, wordpiece.ids[tk, text], want]
+    same eq 16
+    other eq 1
+
+test a_text_is_cleaned_cut_and_shown[]
+    tk = tokenizer[]
+    wordpiece.cleaned[tk, 'Zoë  KRAVITZ\tcafé'] eq 'zoe  kravitz cafe'
+    wordpiece.ids[tk, 'Hello, world!'] eq [101, 7592, 1010, 2088, 999, 102]
+    wordpiece.shown[tk, wordpiece.ids[tk, 'unaffable [MASK]']] eq '[CLS] una ##ffa ##ble [MASK] [SEP]'
+    len[wordpiece.ids[tk, 'one two three four five six', most = 5]] eq 5
+
+test a_batch_is_padded_as_the_references[]
+    tk = tokenizer[]
+    want = safetensors.load_file['packages/bert/reference/expected/tiny.safetensors']
+    b = wordpiece.batch[tk, ['what movies are about [MASK]', 'The quick brown fox jumps over the lazy dog.', 'who directed it?']]
+    b.ids.shape eq [3, 12]
+    apart[math.flatten[b.ids], math.flatten[want['ids']]] eq 0.0
+    apart[math.flatten[b.mask], math.flatten[want['mask']]] eq 0.0
+
+test the_encoder_is_bertmodels[]
+    tk = tokenizer[]
+    net = main.load['packages/bert/reference/data/tiny']
+    want = safetensors.load_file['packages/bert/reference/expected/tiny.safetensors']
+    b = wordpiece.batch[tk, ['what movies are about [MASK]', 'The quick brown fox jumps over the lazy dog.', 'who directed it?']]
+    h = main.hidden[net, b.ids, b.mask]
+    h.shape eq [3, 12, 16]
+    apart[math.flatten[h], math.flatten[want['hidden']]] lt 0.000000001
+    apart[math.flatten[main.pooled[net, b.ids, b.mask]], math.flatten[want['pooled']]] lt 0.000000001
+    --- a text alone answers what it answers in a batch
+    one = wordpiece.batch[tk, ['who directed it?']]
+    alone = main.hidden[net, one.ids, one.mask]
+    apart[math.flatten[alone], math.flatten[slice[math.reshape[slice[h, 2, 3], 12, 16], 0, 6]]] lt 0.000000001
+    --- a sentence's vector has length 1
+    e = main.sentence[net, b.ids, b.mask, pool = 'mean']
+    e.shape eq [3, 16]
+    math.abs[math.sum[e .* e] - 3.0] lt 0.000000001
