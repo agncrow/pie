@@ -67,6 +67,20 @@ test a_weight_turned_round_is_refused[]
     nn.from_state[model, nn.state[model, theta]] eq theta
     nn.from_state[model, map[weight = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0], bias = [6.0, 7.0]]] eq theta
 
+--- a mask of one number masks the one key there is: beside the zero
+--- attention a query kept from its key, by either mask, answers PyTorch
+--- 2.8's numbers, and not those of no mask
+test a_mask_of_one_number_is_a_mask[]
+    layer = nn.multihead_attention[2, 1, add_zero_attn = true]
+    theta = m.sin[m.arange[0.0, 24.0, 1.0]]
+    x = m.reshape[[1.0, 2.0], 1, 1, 2]
+    none = m.flatten[nn.attend[layer, theta, x, x, x].output]
+    m.max[m.abs[none - [-1.0705406266775683, -1.8245478789834002]]] lt 0.000000000001
+    padded = m.flatten[nn.attend[layer, theta, x, x, x, key_padding_mask = m.reshape[[-m.inf], 1, 1]].output]
+    m.max[m.abs[padded - [-0.008851309290403876, -0.8462204041751706]]] lt 0.000000000001
+    weighed = m.flatten[nn.attend[layer, theta, x, x, x, attn_mask = m.reshape[[-1.5], 1, 1]].output]
+    m.max[m.abs[weighed - [-0.4766049002989139, -1.2772468655226752]]] lt 0.000000000001
+
 --- a layer that does not run by nn.forward says what runs it
 test a_layer_says_what_runs_it[]
     nn._unfit[nn.bilinear[2, 3, 4], [5, 2]] eq 'a bilinear layer runs on two inputs: nn.forward2'

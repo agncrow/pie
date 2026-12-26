@@ -36,6 +36,8 @@ fn relu6[x]
 --- hardtanh[x]: x held to [lo, hi]; the gradient passes strictly inside
 --- them, as PyTorch's
 fn hardtanh[x, lo = -1.0, hi = 1.0]
+    if lo gt hi
+        halt['hardtanh: min_val cannot be greater than max_val, and they are `lo` and `hi`']
     return clip[x, lo, hi]
 
 --- leaky_relu[x]: x where it is positive, slope · x elsewhere
@@ -54,6 +56,8 @@ fn selu[x]
 
 --- celu[x]: x where it is positive, alpha · (exp(x / alpha) − 1) elsewhere
 fn celu[x, alpha = 1.0]
+    if alpha eq 0.0
+        halt['celu: alpha cannot be 0']
     return where[x gt 0.0, x, expm1[_below[x] * (1.0 / alpha)] * alpha]
 
 --- gelu[x]: x · Φ(x), Φ the normal distribution's cumulative,
@@ -434,7 +438,7 @@ fn _more_than_one[count, s, what]
 --- channel's mean, over the root of its variance plus eps, scaled by w and
 --- moved by b per channel. Training, the batch's own mean and biased
 --- variance; else the running ones given. (The running ones a training
---- step leaves are nn.track's: a function answers one value.)
+--- step leaves are nn.tracked's: a function answers one value.)
 fn batch_norm[x, running_mean, running_var, w = 1.0, b = 0.0, training = false, momentum = 0.1, eps = 0.00001]
     s = x.shape
     c = s[1]
@@ -1165,8 +1169,8 @@ fn _pool_checks[kernel, stride, padding, dilation, what]
     for j in range[len[kernel]]
         if kernel[j] lt 1 or stride[j] lt 1 or dilation[j] lt 1
             halt['`what`: kernel_size, stride and dilation are 1 or more, and got `kernel[j]`, `stride[j]` and `dilation[j]`']
-        if padding[j] lt 0 or padding[j] gt ((kernel[j] - 1) * dilation[j] + 1) / 2
-            halt['`what`: pad should be at most half of effective kernel size, but got pad=`padding[j]`, kernel_size=`kernel[j]` and dilation=`dilation[j]`']
+        if padding[j] lt 0 or padding[j] gt kernel[j] / 2
+            halt['`what`: pad should be from 0 to half of the kernel size, however it is dilated, but got pad=`padding[j]` and kernel_size=`kernel[j]`']
 
 --- max_pool1d[x, kernel_size, stride, padding, dilation, ceil_mode]: the
 --- largest number of each window of each plane of x `[n, c, l]` (or `[c,
@@ -1204,9 +1208,9 @@ fn max_pool_flat[v, planes, sizes, kernel, stride, padding, dilation, ceil_mode,
 --- count_include_pad]: the mean of each window of each plane (F.avg_pool1d):
 --- the window's numbers added in order and divided by its size — with its
 --- padding where count_include_pad, without where not — or by
---- divisor_override (avg_pool2d and avg_pool3d take one). stride 0 is
---- the kernel's size. avg_pool3d takes no input smaller than its window,
---- however padded, as PyTorch's does not
+--- divisor_override (avg_pool2d and avg_pool3d take one, 0 for none).
+--- stride 0 is the kernel's size. avg_pool3d takes no input smaller than
+--- its window, however padded, as PyTorch's does not
 fn avg_pool1d[x, kernel_size, stride = 0, padding = 0, ceil_mode = false, count_include_pad = true]
     return _avg_pool[x, 1, kernel_size, stride, padding, ceil_mode, count_include_pad, 0, 'avg_pool1d']
 
@@ -1302,6 +1306,8 @@ fn _lp_pool[x, d, norm_type, kernel_size, stride, ceil_mode, what]
 --- what]: power-average pooling laid flat
 fn lp_pool_flat[v, planes, sizes, norm_type, kernel, stride, ceil_mode, what]
     p = float[norm_type]
+    if p eq 0.0
+        halt['`what`: there is no 0-norm of a window: norm_type divides 1']
     powered = v .^ p
     if p eq 2.0
         powered = v .* v
@@ -1398,26 +1404,32 @@ fn channel_shuffle[x, groups]
 
 --- interpolate[x, size, scale_factor, mode, align_corners]: x `[n, c, …]`
 --- resampled to `size` along its spatial axes, or to their sizes times
---- scale_factor, floored (F.interpolate). mode 'nearest' and
---- 'nearest-exact' read the number at the position PyTorch computes,
---- rounding to single where it does; 'linear', 'bilinear' and 'trilinear'
---- (one, two and three spatial axes) weigh the two numbers about it along
---- each axis, the corners aligned where align_corners; 'area' is adaptive
---- average pooling
+--- scale_factor, floored, one of the two given (F.interpolate). mode
+--- 'nearest' and 'nearest-exact' read the number at the position PyTorch
+--- computes, rounding to single where it does; 'linear', 'bilinear' and
+--- 'trilinear' (one, two and three spatial axes) weigh the two numbers
+--- about it along each axis, the corners aligned where align_corners,
+--- which no other mode takes; 'area' is adaptive average pooling. A size
+--- of 0 is refused, by 'area' too, where PyTorch answers a tensor of no
+--- numbers
 fn interpolate[x, size = 0, scale_factor = 0.0, mode = 'nearest', align_corners = false]
     dims = x.shape
     d = len[dims] - 2
     if d lt 1 or d gt 3
         halt['interpolate: x takes 3 to 5 axes [n, c, …], and has `len[dims]`']
+    if align_corners and mode in ['nearest', 'nearest-exact', 'area']
+        halt['interpolate: align_corners goes with the modes linear, bilinear and trilinear, and the mode is `mode`']
     sizes = slice[dims, 2, len[dims]]
     scales = []
     at = []
+    given = math.flatten[tensor[[scale_factor]]]
     if str[size] ne '0'
+        if len[given] ne 1 or given[0] ne 0.0
+            halt['interpolate: only one of size or scale_factor should be defined']
         at = windows.each[size, d, 'size']
         for j in range[d]
             scales = push[scales, 0.0]
     else
-        given = math.flatten[tensor[[scale_factor]]]
         if len[given] ne 1 and len[given] ne d
             halt['interpolate: scale_factor takes one number or `d`, and was given `len[given]`']
         for j in range[d]
@@ -1430,6 +1442,9 @@ fn interpolate[x, size = 0, scale_factor = 0.0, mode = 'nearest', align_corners 
             at = push[at, int[floor[float[sizes[j]] * s]]]
     planes = dims[0] * dims[1]
     v = math.flatten[x]
+    for j in range[d]
+        if sizes[j] lt 1 or at[j] lt 1
+            halt['interpolate: input and output sizes should be greater than 0, but got input `str[sizes]` and output `str[at]`']
     if mode eq 'area'
         return shapes.laid[adaptive_flat[v, planes, sizes, at, 'avg'], concat[slice[dims, 0, 2], at]]
     if mode eq 'nearest' or mode eq 'nearest-exact'
@@ -1865,15 +1880,17 @@ struct Masks [attention, groups, axes, padding]
 
 --- masks_of[attn_mask, key_padding_mask, l, s, n, heads, is_causal]: an
 --- attention's float masks checked against l queries of s keys for n items
---- as PyTorch's multi_head_attention_forward checks them (`Masks`); a mask
---- of one number is none, and is_causal takes an attn_mask beside it
+--- as PyTorch's multi_head_attention_forward checks them (`Masks`): the
+--- attention's `[l, s]` or `[n·heads, l, s]`, the padding's `[n, s]` (or
+--- `[s]` for one item). 0.0 is no mask, where a mask laid `[1, 1]` masks
+--- the one key there is; is_causal takes an attn_mask beside it
 fn masks_of[attn_mask, key_padding_mask, l, s, n, heads, is_causal]
     am = math.zeros[1] + attn_mask
     amv = math.flatten[am]
     ad = am.shape
     groups = 1
     axes = len[ad]
-    if len[amv] eq 1
+    if axes eq 1 and len[amv] eq 1 and amv[0] eq 0.0
         if is_causal
             halt['Need attn_mask if specifying the is_causal hint. You may use the Transformer module method ‘generate_square_subsequent_mask’ to create this mask.']
         amv = math.zeros[0]
@@ -1888,12 +1905,14 @@ fn masks_of[attn_mask, key_padding_mask, l, s, n, heads, is_causal]
                 halt['attn_mask’s dimension `axes` is not supported']
             if not (ad eq [l, s])
                 halt['The shape of the 2D attn_mask is `str[ad]`, but should be `str[[l, s]]`.']
-    kpm = math.flatten[math.zeros[1] + key_padding_mask]
-    if len[kpm] eq 1
+    pm = math.zeros[1] + key_padding_mask
+    kpm = math.flatten[pm]
+    pd = pm.shape
+    if len[pd] eq 1 and len[kpm] eq 1 and kpm[0] eq 0.0
         kpm = math.zeros[0]
     else
-        if len[kpm] ne n * s
-            halt['expecting key_padding_mask shape of `str[[n, s]]`, but it holds `len[kpm]` numbers']
+        if not (pd eq [n, s] or (n eq 1 and pd eq [s]))
+            halt['expecting key_padding_mask shape of `str[[n, s]]`, but it is `str[pd]`']
     return Masks[amv, groups, axes, kpm]
 
 --- multi_head_flat[q, k, v, l, s, n, e, kdim, vdim, heads, pr, zero_attn,

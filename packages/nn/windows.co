@@ -373,7 +373,7 @@ fn tiled[v, times]
 --- divisors[sizes, kernel, stride, pads, at, include, override]: what
 --- average pooling divides each window's sum by, as PyTorch's kernel
 --- does: the window's size within the input padded (where include), or
---- within the input alone, or the override where it is above 0
+--- within the input alone, or the override where it is not 0
 fn divisors[sizes, kernel, stride, pads, at, include, override]
     d = len[sizes]
     oc = _coords[at]
@@ -389,7 +389,7 @@ fn divisors[sizes, kernel, stride, pads, at, include, override]
         n = whole
         if not include
             n = inside
-        if override gt 0
+        if override ne 0
             n = override
         out = push[out, float[n]]
     return m.tensor[out]

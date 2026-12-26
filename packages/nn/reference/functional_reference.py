@@ -118,6 +118,28 @@ def attended(x, w, o, padding, asked):
 
 case('mha_item_masked', lambda x, w, o, p: attended(x, w, o, p, False), ['mha_x', 'mha_in', 'mha_out', 'mha_padding'], 3)
 case('mha_item_masked_weights', lambda x, w, o, p: attended(x, w, o, p, True), ['mha_x', 'mha_in', 'mha_out', 'mha_padding'], 3)
+# a mask of one number masks the one key there is: beside the zero attention
+# its query attends to that alone
+given('mha_one', 1, 1, 4)
+inputs['one_masked'] = torch.tensor([[-inf]])
+inputs['one_weighed'] = torch.tensor([[-1.5]])
+
+
+def beside_zero(x, w, o, mask, padding):
+    return F.multi_head_attention_forward(x, x, x, 4, 2, w, None, None, None, True, 0.0, o, None, attn_mask=mask, key_padding_mask=padding, need_weights=False)[0]
+
+
+case('mha_one_key_masked', lambda x, w, o, p: beside_zero(x, w, o, None, p), ['mha_one', 'mha_in', 'mha_out', 'one_masked'], 3)
+case('mha_one_key_weighed', lambda x, w, o, m: beside_zero(x, w, o, m, None), ['mha_one', 'mha_in', 'mha_out', 'one_weighed'], 3)
+
+
+def padded(padding):
+    x = torch.ones(3, 2, 4)
+    return F.multi_head_attention_forward(x, x, x, 4, 2, torch.ones(12, 4), None, None, None, False, 0.0, torch.ones(4, 4), None, key_padding_mask=padding)[0]
+
+
+for name, dims, laid in (('mha_padding_turned', (3, 2), '[3, 2]'), ('mha_padding_flat', (6,), '[6]')):
+    refusal(name, 'F.multi_head_attention_forward[math.ones[3, 2, 4], math.ones[3, 2, 4], math.ones[3, 2, 4], 4, 2, math.ones[12, 4], 0.0, 0.0, 0.0, false, 0.0, math.ones[4, 4], 0.0, key_padding_mask = math.zeros%s].output' % laid, 'expecting key_padding_mask shape of [2, 3], but it is %s' % laid, lambda dims=dims: padded(torch.zeros(dims)))
 refusal('sdpa_mask_turned', 'F.scaled_dot_product_attention[math.ones[2, 3, 4], math.ones[2, 5, 4], math.ones[2, 5, 4], attn_mask = math.zeros[5, 3]]', 'the mask [5, 3] does not broadcast to [2, 3, 5]',
         lambda: F.scaled_dot_product_attention(torch.ones(2, 3, 4), torch.ones(2, 5, 4), torch.ones(2, 5, 4), torch.zeros(5, 3)))
 refusal('sdpa_mask_flat', 'F.scaled_dot_product_attention[math.ones[2, 3, 4], math.ones[2, 5, 4], math.ones[2, 5, 4], attn_mask = math.zeros[15]]', 'the mask [15] does not broadcast to [2, 3, 5]',
@@ -204,6 +226,8 @@ case('prelu_channels_of_four_axes', lambda x, w: F.prelu(x, w), ['x2322', 'slope
 case('prelu_one_slope', lambda x, w: F.prelu(x, w), ['x234', 'slope1'])
 refusal('prelu_vector', 'F.prelu[math.ones[4], math.ones[4]]', 'prelu: 4 weights, and x [4] has 1 channels', lambda: F.prelu(torch.ones(4), torch.ones(4)))
 refusal('prelu_channels', 'F.prelu[math.ones[2, 3, 4], math.ones[4]]', 'prelu: 4 weights, and x [2, 3, 4] has 3 channels', lambda: F.prelu(torch.ones(2, 3, 4), torch.ones(4)))
+refusal('hardtanh_turned', 'F.hardtanh[math.ones[4], 1.0, -1.0]', 'hardtanh: min_val cannot be greater than max_val, and they are 1 and -1', lambda: F.hardtanh(torch.ones(4), 1.0, -1.0))
+refusal('celu_of_zero', 'F.celu[math.ones[4], 0.0]', 'celu: alpha cannot be 0', lambda: F.celu(torch.ones(4), 0.0))
 refusal('softshrink_below', 'F.softshrink[math.ones[4], -1.0]', 'softshrink: lambda must be greater or equal to 0, but found to be -1', lambda: F.softshrink(torch.ones(4), -1.0))
 
 # ids that are no row, and bilinear's rows of another batch or width
@@ -225,6 +249,22 @@ refusal('avg_pool3d_smaller', 'F.avg_pool3d[math.ones[1, 1, 3, 5, 3], [4, 1, 1],
 refusal('avg_pool3d_smaller_padded', 'F.avg_pool3d[math.ones[1, 1, 3, 5, 2], 3, 2, 1]', 'avg_pool3d: the input [3, 5, 2] is smaller than the window [3, 3, 3]', lambda: F.avg_pool3d(torch.ones(1, 1, 3, 5, 2), 3, 2, 1))
 refusal('lp_pool3d_smaller', 'F.lp_pool3d[math.ones[1, 1, 3, 5, 2], 2.0, 3, 2, true]', 'lp_pool3d: the input [3, 5, 2] is smaller than the window [3, 3, 3]', lambda: F.lp_pool3d(torch.ones(1, 1, 3, 5, 2), 2.0, 3, 2, True))
 refusal('max_pool_no_window', 'F.max_pool1d[math.ones[1, 2, 3], 5, 2, ceil_mode = true]', 'max_pool1d: the window (5 taps, dilated 1) is larger than the input padded (3) along axis 0', lambda: F.max_pool1d(torch.ones(1, 2, 3), 5, 2, ceil_mode=True))
+
+# a mean divided by a number below 0, a norm of no root, and a window padded
+# by more than half its taps, which its dilation does not widen
+given('plane44', 1, 1, 4, 4)
+case('avg_pool2d_divided_below_zero', lambda x: F.avg_pool2d(x, 2, divisor_override=-3), ['plane44'])
+refusal('lp_pool_of_zero', 'F.lp_pool1d[math.ones[1, 1, 6], 0, 2]', 'lp_pool1d: there is no 0-norm of a window: norm_type divides 1', lambda: F.lp_pool1d(torch.ones(1, 1, 6), 0, 2))
+for d, laid, make in ((1, '1, 1, 9', lambda: F.max_pool1d(torch.ones(1, 1, 9), 3, 1, 2, 2)), (2, '1, 1, 9, 9', lambda: F.max_pool2d(torch.ones(1, 1, 9, 9), 3, 1, 2, 2))):
+    refusal('max_pool%dd_padding_dilated' % d, 'F.max_pool%dd[math.ones[%s], 3, 1, 2, 2]' % (d, laid), 'max_pool%dd: pad should be from 0 to half of the kernel size, however it is dilated, but got pad=2 and kernel_size=3' % d, make)
+
+# resamplings told two sizes, or none, or to align corners they do not read
+row, shown = torch.ones(1, 2, 6), 'math.ones[1, 2, 6]'
+refusal('interpolate_twice', 'F.interpolate[%s, 3, 2.0]' % shown, 'interpolate: only one of size or scale_factor should be defined', lambda: F.interpolate(row, 3, 2.0))
+for mode in ('nearest', 'nearest-exact', 'area'):
+    refusal('interpolate_corners_' + mode, "F.interpolate[%s, 3, mode = '%s', align_corners = true]" % (shown, mode), 'interpolate: align_corners goes with the modes linear, bilinear and trilinear, and the mode is ' + mode, lambda mode=mode: F.interpolate(row, 3, mode=mode, align_corners=True))
+for mode in ('nearest', 'linear'):
+    refusal('interpolate_to_nothing_' + mode, "F.interpolate[%s, scale_factor = 0.1, mode = '%s']" % (shown, mode), 'interpolate: input and output sizes should be greater than 0, but got input [6] and output [0]', lambda mode=mode: F.interpolate(row, scale_factor=0.1, mode=mode))
 
 # windows of options that make none
 line, taps, plane = torch.ones(1, 1, 6), torch.ones(1, 1, 3), torch.ones(1, 1, 5, 5)

@@ -21,6 +21,12 @@ fn attended[x, in_w, out_w, padding, asked]
     a = F.multi_head_attention_forward[x, x, x, 4, 2, reshape[in_w, 12, 4], 0.0, 0.0, 0.0, false, 0.0, reshape[out_w, 4, 4], 0.0, key_padding_mask = padding, need_weights = asked]
     return concat[math.flatten[a.output], math.flatten[a.weights]]
 
+--- the output of one key beside the zero attention, under masks of one
+--- number
+fn beside_zero[x, in_w, out_w, mask, padding]
+    a = F.multi_head_attention_forward[x, x, x, 4, 2, reshape[in_w, 12, 4], 0.0, 0.0, 0.0, true, 0.0, reshape[out_w, 4, 4], 0.0, attn_mask = mask, key_padding_mask = padding, need_weights = false]
+    return math.flatten[a.output]
+
 --- a case's value, its numbers flat; the inputs come flat and are laid in
 --- their sizes here
 fn applied[name, d, x1, x2, x3, x4]
@@ -32,6 +38,12 @@ fn applied[name, d, x1, x2, x3, x4]
         return attended[a, x2, x3, shapes.laid[x4, d.x4], false]
     if name eq 'mha_item_masked_weights'
         return attended[a, x2, x3, shapes.laid[x4, d.x4], true]
+    if name eq 'mha_one_key_masked'
+        return beside_zero[a, x2, x3, shapes.laid[math.zeros[1], [1]], shapes.laid[x4, d.x4]]
+    if name eq 'mha_one_key_weighed'
+        return beside_zero[a, x2, x3, shapes.laid[x4, d.x4], shapes.laid[math.zeros[1], [1]]]
+    if name eq 'avg_pool2d_divided_below_zero'
+        return math.flatten[F.avg_pool2d[a, 2, divisor_override = -3]]
     if name eq 'nearest_line_by_size'
         return math.flatten[F.interpolate[a, 82]]
     if name eq 'nearest_line_doubled'
