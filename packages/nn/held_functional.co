@@ -1,0 +1,94 @@
+--- nn.functional's edges held to PyTorch in float64
+--- (reference/functional_reference.py, torch 2.8): what held.co's,
+--- held_spatial.co's and held_attention.co's cases leave out. Each case of
+--- reference/expected/fn_cases.csv is one of PyTorch's functions applied to
+--- fixed inputs (reference/data/fn_inputs.csv); its row is the numbers of
+--- the value, then the gradient of the sum of the value times fixed
+--- weights with respect to its first inputs, as many as the case says.
+--- Every number agrees to 1e-12, relative above 1 and absolute below,
+--- unless the reference says why, and a NaN agrees with a NaN alone. Each
+--- call of reference/expected/fn_refusals.csv is one PyTorch refuses, and
+--- pie stops on it with the words the case holds.
+use math, frame
+use functional as F
+use shapes, held_rows
+
+--- the sizes of a case's inputs, up to four
+struct Dims [x1, x2, x3, x4]
+
+--- multi_head_attention_forward's output, then its weights where asked
+fn attended[x, in_w, out_w, padding, asked]
+    a = F.multi_head_attention_forward[x, x, x, 4, 2, reshape[in_w, 12, 4], 0.0, 0.0, 0.0, false, 0.0, reshape[out_w, 4, 4], 0.0, key_padding_mask = padding, need_weights = asked]
+    return concat[math.flatten[a.output], math.flatten[a.weights]]
+
+--- a case's value, its numbers flat; the inputs come flat and are laid in
+--- their sizes here
+fn applied[name, d, x1, x2, x3, x4]
+    a = shapes.laid[x1, d.x1]
+    b = shapes.laid[x2, d.x2]
+    if name in ['sdpa_mask_of_items', 'sdpa_mask_of_heads', 'sdpa_row_masked', 'sdpa_item_masked']
+        return math.flatten[F.scaled_dot_product_attention[a, a, a, attn_mask = b]]
+    if name eq 'mha_item_masked'
+        return attended[a, x2, x3, shapes.laid[x4, d.x4], false]
+    if name eq 'mha_item_masked_weights'
+        return attended[a, x2, x3, shapes.laid[x4, d.x4], true]
+    halt['no case `name`']
+
+--- a case's value summed with the weights, which grad differentiates
+fn probe[name, d, x1, x2, x3, x4, c]
+    return sum[applied[name, d, x1, x2, x3, x4] .* c]
+
+--- a case's row: its value, then the gradient of its first `wrt` inputs
+fn row_of[name, listed, wrt, given]
+    names = split[listed, ' ']
+    x1 = given[names[0]]
+    x2 = given[names[1]]
+    x3 = given[names[2]]
+    x4 = given[names[3]]
+    d = Dims[x1.dims, x2.dims, x3.dims, x4.dims]
+    row = applied[name, d, x1.values, x2.values, x3.values, x4.values]
+    if wrt eq 0
+        return row
+    gs = grad[probe][name, d, x1.values, x2.values, x3.values, x4.values, held_rows.weights_for[len[row]]]
+    for i in range[wrt]
+        row = concat[row, math.flatten[gs[i]]]
+    return row
+
+--- the cases whose rows are not the reference's, each with its distance
+fn disagreements[]
+    given = held_rows.inputs[]
+    cases = frame.load['packages/nn/reference/expected/fn_cases.csv']
+    out = []
+    for i in range[len[cases]]
+        name = str[cases.case[i]]
+        gap = held_rows.apart[row_of[name, str[cases.inputs[i]], int[cases.wrt[i]], given], math.tensor[held_rows.numbers[str[cases.row[i]]]]]
+        if gap gt float[cases.within[i]]
+            out = push[out, '`name` `gap`']
+    return out
+
+--- the calls PyTorch refuses that pie answers, or stops on with other
+--- words than the case holds. A refusal stops the program, so each call is
+--- a program of its own, run by the crow that CROW names (`crow` unless
+--- set), eight at a time
+fn unrefused[]
+    cases = frame.load['packages/nn/reference/expected/fn_refusals.csv']
+    crow = env['CROW', 'crow']
+    folder = '.crow_build/refusals'
+    made = mkdir[folder]
+    for i in range[len[cases]]
+        kept = write['`folder`/`str[cases.case[i]]`.co', 'use math\nuse nn.functional as F\nlog[`str[cases.call[i]]`]\n']
+    ran = shell['ls `folder`/*.co | xargs -P 8 -n 1 sh -c \'`crow` run -i "$0" > "$0.said" 2>&1; echo "status $?" >> "$0.said"\'']
+    out = []
+    for i in range[len[cases]]
+        name = str[cases.case[i]]
+        said = read['`folder`/`name`.co.said']
+        if 'status 0' in said or not (str[cases.says[i]] in said)
+            out = push[out, '`name`: `trim[said]`']
+    gone = rm[folder]
+    return out
+
+test the_edges_agree_with_pytorch[]
+    disagreements[] eq []
+
+test what_pytorch_refuses_stops[]
+    unrefused[] eq []

@@ -5,16 +5,29 @@ leave out. The script writes:
   data/fn_inputs.csv        every input: its name, its sizes and its
                             numbers (rounded to four decimals, so the same
                             double in both), joined by spaces
+  expected/fn_cases.csv     each case: its name, its inputs (up to four,
+                            `none` past them), how many of them, from the
+                            first, its gradient is taken with respect to,
+                            the distance its row may be from pie's (1e-12
+                            unless the case says why) and its row: the
+                            numbers of its value, then the gradient of
+                            sum(value * c) with respect to each of those
+                            inputs — c whole eighths, as reference.py's
+  expected/fn_refusals.csv  each call PyTorch refuses that pie must refuse:
+                            its name, the call as a pie program writes it,
+                            the words pie stops with and PyTorch's reason
+                            (the script stops if PyTorch answers one)
   expected/fn_dropout.csv   layers trained with dropout: each case's name,
                             its inputs (two, `none` past them), its seed
                             and its row: the numbers of its value, then
                             the gradient of sum(value * c) with respect to
-                            its parameters and to each input — c whole
-                            eighths, as reference.py's. The parameters and
-                            the dropouts are drawn from the generator the
-                            seed starts, as PyTorch draws them
+                            its parameters and to each input. The
+                            parameters and the dropouts are drawn from the
+                            generator the seed starts, as PyTorch draws
+                            them
 
-held_dropout.co computes the layers' rows with pie and compares.
+held_functional.co computes the cases' rows with pie and compares, and runs
+the refusals; held_dropout.co does so for the layers trained with dropout.
 
 Run from pie's root: ~/.venvs/gpt/bin/python -I packages/nn/reference/functional_reference.py
 """
@@ -24,6 +37,7 @@ import os
 import numpy as np
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 
 torch.set_default_dtype(torch.float64)
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -55,11 +69,74 @@ def row_of(value, wrt):
     """the value's numbers, then the gradient with respect to each of wrt"""
     value = value.reshape(-1)
     row = value.tolist()
+    if not wrt:
+        return joined(row)
     gs = torch.autograd.grad((value * weights(value.numel())).sum(), wrt, allow_unused=True)
     for g, w in zip(gs, wrt):
         row += (torch.zeros(w.numel()) if g is None else g.reshape(-1)).tolist()
     return joined(row)
 
+
+cases = []
+refusals = []
+
+
+def case(name, fn, names, wrt=None, within=1e-12):
+    cases.append((name, fn, names, len(names) if wrt is None else wrt, within))
+
+
+def refusal(name, call, says, fn):
+    refusals.append((name, call, says, fn))
+
+
+# attention: a mask holding L * S numbers is the [L, S] of every item only
+# where it is laid so
+inf = float('inf')
+given('q333', 3, 3, 3)
+given('q2222', 2, 2, 2, 2)
+inputs['mask_items'] = torch.tensor([[[0.0, 0.0, -inf]], [[0.0, 0.0, 0.0]], [[-inf, 0.0, 0.0]]])
+inputs['mask_heads'] = torch.tensor([[[[0.0, -inf]]], [[[0.0, 0.5]]]])
+case('sdpa_mask_of_items', lambda q, m: F.scaled_dot_product_attention(q, q, q, m), ['q333', 'mask_items'], 1)
+case('sdpa_mask_of_heads', lambda q, m: F.scaled_dot_product_attention(q, q, q, m), ['q2222', 'mask_heads'], 1)
+# a query masked from every key answers zeros, and passes no gradient on;
+# multi_head_attention_forward's rows are NaN where it is asked for the
+# weights
+inputs['row_masked'] = torch.tensor([[0.0, -inf, 0.0], [-inf, -inf, -inf], [0.0, 0.5, -inf]])
+inputs['items_masked'] = torch.tensor([[[[0.0, 0.0]]], [[[-inf, -inf]]]])
+case('sdpa_row_masked', lambda q, m: F.scaled_dot_product_attention(q, q, q, m), ['q333', 'row_masked'], 1)
+case('sdpa_item_masked', lambda q, m: F.scaled_dot_product_attention(q, q, q, m), ['q2222', 'items_masked'], 1)
+given('mha_x', 3, 2, 4)
+given('mha_in', 12, 4)
+given('mha_out', 4, 4)
+inputs['mha_padding'] = torch.tensor([[0.0, 0.0, -inf], [-inf, -inf, -inf]])
+
+
+def attended(x, w, o, padding, asked):
+    out, ws = F.multi_head_attention_forward(x, x, x, 4, 2, w, None, None, None, False, 0.0, o, None, key_padding_mask=padding, need_weights=asked)
+    return out if ws is None else torch.cat([out.reshape(-1), ws.reshape(-1)])
+
+
+case('mha_item_masked', lambda x, w, o, p: attended(x, w, o, p, False), ['mha_x', 'mha_in', 'mha_out', 'mha_padding'], 3)
+case('mha_item_masked_weights', lambda x, w, o, p: attended(x, w, o, p, True), ['mha_x', 'mha_in', 'mha_out', 'mha_padding'], 3)
+refusal('sdpa_mask_turned', 'F.scaled_dot_product_attention[math.ones[2, 3, 4], math.ones[2, 5, 4], math.ones[2, 5, 4], attn_mask = math.zeros[5, 3]]', 'the mask [5, 3] does not broadcast to [2, 3, 5]',
+        lambda: F.scaled_dot_product_attention(torch.ones(2, 3, 4), torch.ones(2, 5, 4), torch.ones(2, 5, 4), torch.zeros(5, 3)))
+refusal('sdpa_mask_flat', 'F.scaled_dot_product_attention[math.ones[2, 3, 4], math.ones[2, 5, 4], math.ones[2, 5, 4], attn_mask = math.zeros[15]]', 'the mask [15] does not broadcast to [2, 3, 5]',
+        lambda: F.scaled_dot_product_attention(torch.ones(2, 3, 4), torch.ones(2, 5, 4), torch.ones(2, 5, 4), torch.zeros(15)))
+
+rows = []
+for name, fn, names, wrt, within in cases:
+    leaves = [inputs[n].clone().requires_grad_(k < wrt) for k, n in enumerate(names)]
+    rows.append([name, ' '.join(names + ['none'] * (4 - len(names))), wrt, repr(within), row_of(fn(*leaves), leaves[:wrt])])
+written('expected/fn_cases.csv', ['case', 'inputs', 'wrt', 'within', 'row'], rows)
+rows = []
+for name, call, says, fn in refusals:
+    try:
+        answered = fn()
+    except Exception as e:
+        rows.append([name, call, says, ('%s: %s' % (type(e).__name__, e)).split('\n')[0]])
+        continue
+    raise SystemExit('%s: PyTorch answers %s' % (name, answered))
+written('expected/fn_refusals.csv', ['case', 'call', 'says', 'pytorch'], rows)
 
 given('src', 2, 5, 8)
 given('tgt', 2, 4, 8)
@@ -79,4 +156,4 @@ for name, make, run, names, seed in layers:
 written('expected/fn_dropout.csv', ['case', 'inputs', 'seed', 'row'], rows)
 
 written('data/fn_inputs.csv', ['name', 'dims', 'values'], [[name, str(list(t.shape)), joined(t.reshape(-1).tolist())] for name, t in inputs.items()])
-print('torch %s: %d layers, %d inputs' % (torch.__version__, len(layers), len(inputs)))
+print('torch %s: %d cases, %d refusals, %d layers, %d inputs' % (torch.__version__, len(cases), len(refusals), len(layers), len(inputs)))

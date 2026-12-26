@@ -1479,7 +1479,8 @@ fn causal_mask[l, s]
 --- float mask, added — 0 where a position takes part, −∞ where it does
 --- not — of `[L, S]` or of any sizes that broadcast to `[…, L, S]`;
 --- is_causal masks what lies above the diagonal, and takes no mask beside
---- it; the scale is 1/√E unless given. With dropout_p above 0 the weights
+--- it; a query masked from every key answers zeros. The scale is 1/√E
+--- unless given. With dropout_p above 0 the weights
 --- are dropped as F.dropout drops them, by noise of their size `[…, L, S]`
 fn scaled_dot_product_attention[q, k, v, attn_mask = 0.0, dropout_p = 0.0, is_causal = false, scale = 0.0, noise = -1.0]
     qd = q.shape
@@ -1505,7 +1506,7 @@ fn scaled_dot_product_attention[q, k, v, attn_mask = 0.0, dropout_p = 0.0, is_ca
     keep = math.zeros[0]
     if dropout_p gt 0.0 and dropout_p lt 1.0
         keep = noise_of[noise, count * l * s, 'scaled_dot_product_attention']
-    weighed = _attended[math.flatten[q], math.flatten[k], math.flatten[v], mask, count, l, s, emb, ev, by, dropout_p, keep]
+    weighed = _attended[math.flatten[q], math.flatten[k], math.flatten[v], mask, count, l, s, emb, ev, by, dropout_p, keep, true]
     return shapes.laid[weighed.output, concat[lead, [l, ev]]]
 
 --- a float mask broadcast to `dims` (`[…, L, S]`), flat: zeros where none
@@ -1523,9 +1524,14 @@ fn _attention_mask[attn_mask, dims, is_causal, what]
         return windows.tiled[math.flatten[causal_mask[l, s]], count]
     if len[gv] eq 1
         return math.zeros[shapes.product[dims]] + gv[0]
-    if len[gv] eq l * s
+    gd = given.shape
+    k = len[gd]
+    --- `[L, S]` itself, or with axes of 1 before it: a mask of other sizes
+    --- may hold L · S numbers too — `[N, 1, S]` for as many items as
+    --- queries — and is broadcast
+    if len[gv] eq l * s and k gt 1 and k lte r and slice[gd, k - 2, k] eq [l, s]
         return windows.tiled[gv, count]
-    return _broadcast[gv, given.shape, dims, what]
+    return _broadcast[gv, gd, dims, what]
 
 --- given `gdims` broadcast to `dims`, flat: the axes aligned at the end,
 --- each of given's 1 or the size it meets
@@ -1558,11 +1564,26 @@ fn _broadcast[given, gdims, dims, what]
         pos = push[pos, float[at]]
     return given[tensor[pos]]
 
+--- the weights `[l, s]` of an attention's scores: their softmax along each
+--- row, laid in its sizes, so dropout meets a matrix whatever else a
+--- program hands it. Where `safe`, a row of −∞ alone — a query masked from every key —
+--- weighs 0 and passes no gradient on, as in PyTorch's
+--- scaled_dot_product_attention; its multi_head_attention_forward, asked
+--- for the weights, answers the softmax's NaN
+fn _weights[scores, l, s, safe]
+    hidden = max[scores, 1] lte -inf
+    if not safe or sum[hidden] eq 0
+        return reshape[softmax[scores, 1], l, s]
+    blank = reshape[where[hidden, math.ones[l], math.zeros[l]], l, 1] .* math.ones[l, s]
+    kept = where[blank gt 0.0, math.zeros[l, s], scores]
+    return where[blank gt 0.0, math.zeros[l, s], reshape[softmax[kept, 1], l, s]]
+
 --- each of `count` attentions over flat q `[count, l, e]`, k `[count, s,
 --- e]` and v `[count, s, ev]` with the flat mask `[count, l, s]`: the
---- scores (q · by) · kᵀ + mask, their softmax along each row, dropped by
---- `keep` where p is above 0, then the weights · v (`Attention`, flat)
-fn _attended[qv, kv, vv, mask, count, l, s, emb, ev, by, p, keep]
+--- scores (q · by) · kᵀ + mask, their softmax along each row (`_weights`,
+--- `safe` there), dropped by `keep` where p is above 0, then the weights ·
+--- v (`Attention`, flat)
+fn _attended[qv, kv, vv, mask, count, l, s, emb, ev, by, p, keep, safe]
     outs = []
     ws = []
     for b in range[count]
@@ -1570,9 +1591,7 @@ fn _attended[qv, kv, vv, mask, count, l, s, emb, ev, by, p, keep]
         kb = reshape[slice[kv, b * s * emb, (b + 1) * s * emb], s, emb]
         vb = reshape[slice[vv, b * s * ev, (b + 1) * s * ev], s, ev]
         scores = (qb * by) * transpose[kb] + reshape[slice[mask, b * l * s, (b + 1) * l * s], l, s]
-        --- laid in its sizes, so dropout meets a matrix whatever else a
-        --- program hands it
-        w = reshape[softmax[scores, 1], l, s]
+        w = _weights[scores, l, s, safe]
         if p gt 0.0
             w = reshape[math.flatten[dropout[w, p, true, slice[keep, b * l * s, (b + 1) * l * s]]], l, s]
         outs = push[outs, math.flatten[w * vb]]
@@ -1737,7 +1756,7 @@ fn multi_head_flat[q, k, v, l, s, n, emb, kdim, vdim, heads, pr, zero_attn, p, m
         joined_mask = joined_mask + _padding_rows[kpm, n, h, l, width]
     if is_causal and not padded and not need_weights
         joined_mask = windows.tiled[math.flatten[causal_mask[l, width]], n * h]
-    weighed = _attended[qh, kh, vh, joined_mask, n * h, l, width, hd, hd, sqrt[1.0 / float[hd]], p, keep]
+    weighed = _attended[qh, kh, vh, joined_mask, n * h, l, width, hd, hd, sqrt[1.0 / float[hd]], p, keep, not need_weights]
     ob = pr.out_b
     if len[ob] eq 0
         ob = math.zeros[emb]
