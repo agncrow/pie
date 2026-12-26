@@ -94,9 +94,10 @@ test a_flat_feature_says_nothing[]
         assert[not fit[[[v], [v], [v]], [5.0]].ok]
 
 --- a value in dollars beside a day's return: exact arithmetic's
---- coefficients, and scikit-learn 1.4.2's (1.9.1's `LinearRegression`
---- drops the return, as `lstsq` had here: a coefficient of 0, and an r2 of
---- 0.72). The value twice over takes the smallest that fit
+--- coefficients, and those of scikit-learn 1.9.1's `Ridge(alpha=0)` (its
+--- `LinearRegression` drops the return, as `lstsq` had here: a coefficient
+--- of 0, and an r2 of 0.72). The value twice over takes the smallest that
+--- fit, by exact arithmetic alone
 test a_large_feature_hides_no_small_one[]
     a = [0.0, 1.0, 2.0, 4.0, 5.0]
     c = [1.0, 0.0, 2.0, 1.0, 3.0]
