@@ -144,11 +144,14 @@ gathers a tensor's rows at them.
 (Hugging Face's): a file pie saves is the file `safetensors.torch` writes
 of the same tensors, byte for byte — in F64, F32, F16, BF16 or I64, each
 number rounded as torch's `.to(dtype)` rounds a float64 (half precision at
-once, bfloat16 through single precision) — and pie loads every dtype the
-format has. `nn.state[model, theta]` and `nn.from_state[model, state]`
-are the state dict both ways, so a model PyTorch trained runs in pie on
-its own weights (`held_safetensors.co`: a model torch made and saved, run
-in pie, is within 1e-15 of torch's answer).
+once, bfloat16 through single precision) — and pie loads F64, F32, F16,
+BF16, the whole numbers and BOOL, up to six axes. A file cut short, or
+one whose tensors overlap or leave a hole, is refused with the reason, as
+the library refuses it. `nn.state[model, theta]` and
+`nn.from_state[model, state]` are the state dict both ways, so a model
+PyTorch trained runs in pie on its own weights (`held_safetensors.co`: a
+model torch made and saved, run in pie, is within 1e-15 of torch's
+answer).
 
 ## Windows: convolutions, poolings, paddings, resamplings
 

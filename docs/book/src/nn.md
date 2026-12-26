@@ -167,11 +167,11 @@ true
 true
 ```
 
-Every optimiser of `torch.optim` is there (SGD, Adam, AdamW, Adamax,
-NAdam, RAdam, RMSprop, Adagrad, Adadelta, Rprop, ASGD) with their
-options and parameter groups, every schedule of `lr_scheduler`, and
-`nn.clip_grad_norm` and `nn.clip_grad_value`; `held_optim.co` holds each
-step to PyTorch's.
+The optimisers of `torch.optim` are there (SGD, Adam, AdamW, Adamax,
+NAdam, RAdam, RMSprop, Adagrad, Adadelta, Rprop, ASGD), but for
+Adafactor, LBFGS and SparseAdam, with their options and parameter
+groups, every schedule of `lr_scheduler`, and `nn.clip_grad_norm` and
+`nn.clip_grad_value`; `held_optim.co` holds each step to PyTorch's.
 
 ## Random numbers are torch's
 
@@ -306,8 +306,10 @@ PyTorch's does.
 ## Weights in and out
 
 `nn.safetensors` writes the bytes Hugging Face's `safetensors.torch`
-writes, and reads every file it writes; with `nn.state` and
-`nn.from_state`, a model PyTorch trained runs in pie on its own weights.
+writes, and reads its files of F64, F32, F16, BF16, whole numbers and
+booleans, up to six axes; a file the library refuses, pie refuses with
+the reason. With `nn.state` and `nn.from_state`, a model PyTorch trained
+runs in pie on its own weights.
 The state holds a batch norm's running mean and variance as well, which
 are the model's own and not theta's: `nn.with_buffers[model, state]`
 answers the model with them, beside `nn.from_state`'s theta.
