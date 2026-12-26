@@ -1,7 +1,9 @@
 --- k-means: `k` centres, each sample given to its nearest, each centre
 --- moved to the mean of its samples, for `rounds` rounds or until no
 --- sample changes centre. The first `k` samples are the first centres, so
---- a fit is the same every run.
+--- a fit is the same every run. A centre with no sample left is moved to
+--- the sample farthest from its own, as scikit-learn moves it, so two
+--- equal samples among the first `k` do not cost a cluster.
 use math
 
 struct Clusters [centres, labels]
@@ -16,6 +18,25 @@ fn nearest[centres, r]
             best = j
             best_d = d
     return best
+
+--- the labels with no centre left out: each that has no sample is given
+--- the one farthest from its own centre — unless every sample sits on its
+--- centre, and there is none to give
+fn shared[x, centres, labels]
+    lone = []
+    for j in range[len[centres]]
+        if j not in labels
+            lone = push[lone, j]
+    if len[lone] eq 0
+        return labels
+    away = for i in range[len[labels]]
+        norm[x[i] - centres[labels[i]]]
+    for j in lone
+        far = argmax[tensor[away]]
+        if away[far] gt 0.0
+            labels[far] = j
+            away[far] = 0.0
+    return labels
 
 --- the mean of the samples labelled `j`, or the old centre when none is
 fn centre_of[x, labels, j, old]
@@ -38,8 +59,9 @@ fn fit[x, k, rounds]
     labels = for r in x
         nearest[centres, r]
     for step in range[rounds]
+        members = shared[x, centres, labels]
         centres = for j in range[k]
-            centre_of[x, labels, j, centres[j]]
+            centre_of[x, members, j, centres[j]]
         next = for r in x
             nearest[centres, r]
         if next eq labels
@@ -67,3 +89,16 @@ test keeps_to_the_edges[]
     assert[abs[fit[x, 1, 5].centres[0][0] - 1.6666666666666667] lt 0.000000000001]
     assert[not fit[x, 4, 5].ok]
     assert[not fit[x, 0, 5].ok]
+
+--- the same row first twice, and three times: the centre left without a
+--- sample moves to the farthest one, and the centres and labels are those
+--- of scikit-learn 1.9.1's KMeans from the same first centres. Of rows
+--- that are all one there is none to move to
+test leaves_no_cluster_empty[]
+    c = fit[[[0.0], [0.0], [10.0], [20.0]], 3, 50]
+    assert[c.labels eq [0, 0, 2, 1]]
+    assert[c.centres eq [[0.0], [20.0], [10.0]]]
+    c = fit[[[0.0], [0.0], [0.0], [10.0], [20.0], [31.0]], 3, 50]
+    assert[c.labels eq [0, 0, 0, 0, 2, 1]]
+    assert[c.centres eq [[2.5], [31.0], [20.0]]]
+    assert[fit[[[1.0], [1.0], [1.0]], 3, 50].labels eq [0, 0, 0]]

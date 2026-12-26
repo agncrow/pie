@@ -65,7 +65,8 @@ holds a target (or a class) for each.
 - `logistic` descends the mean binary cross-entropy, with the weights held
   as a column so that `x * w` is the matrix product.
 - `kmeans` takes the first `k` samples as its first centres and stops early
-  when no sample changes centre.
+  when no sample changes centre. A centre left without a sample moves to
+  the sample farthest from its own, as in scikit-learn.
 - `tree` splits on the feature and threshold that leave the least Gini
   impurity, the threshold midway between two samples' values, down to
   `depth` levels or a pure node, as scikit-learn's
