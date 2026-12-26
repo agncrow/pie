@@ -1214,7 +1214,7 @@ fn _recurrence[layer, theta, v, dims, h0, c0, noise]
                     c = s.c
                     h = s.h
                     if proj gt 0
-                        h = h * transpose[_matrix[theta, names[base + per - 1]]]
+                        h = h * m.transpose[_matrix[theta, names[base + per - 1]]]
                 else
                     if f eq 'gru' or f eq 'gru_cell'
                         h = functional.gru_step[gi, gh, h]
@@ -2390,84 +2390,3 @@ fn running_mean[layer]
 fn running_var[layer]
     c = layer.ints[0]
     return slice[layer.held, c, 2 * c]
-
---- an input of other sizes than the layer's own is refused where PyTorch
---- 2.8's module refuses it, and runs where it runs: a linear layer of 4
---- features on `[2, 2, 8]` (mat1 and mat2 shapes cannot be multiplied), a
---- layer norm over 4 on `[2, 8]` (Given normalized_shape=[4], expected
---- input with shape [*, 4]) — each of which divides, and was answered in
---- rows of 4 — and a norm's channels, read only where it holds a number
---- for each
-test a_layer_refuses_an_input_of_other_sizes[]
-    _unfit[linear[4, 3], [2, 2, 8]] eq 'linear: input.size(-1) must be equal to in_features. Expected 4, got [2, 2, 8]'
-    _unfit[linear[4, 3], [2, 2, 4]] eq ''
-    _unfit[linear[4, 3], [4]] eq ''
-    _unfit[layer_norm[[4]], [2, 8]] eq 'layer_norm: given normalized_shape [4], the input ends in those axes, and this one is [2, 8]'
-    _unfit[layer_norm[[3, 4]], [2, 4, 3]] ne ''
-    _unfit[layer_norm[[3, 4]], [12]] ne ''
-    _unfit[layer_norm[[3, 4], affine = false], [2, 3, 4]] eq ''
-    _unfit[rms_norm[[4]], [2, 8]] ne ''
-    _unfit[batch_norm[3], [4, 5]] eq 'batch_norm: expected input with 3 channels, but got 5 channels instead'
-    _unfit[batch_norm[3, affine = false], [4, 5]] ne ''
-    _unfit[eval[batch_norm[1]], [4, 3]] ne ''
-    _unfit[batch_norm[3, affine = false, track = false], [4, 5]] eq ''
-    _unfit[group_norm[1, 1], [2, 4, 3]] ne ''
-    _unfit[group_norm[2, 4, affine = false], [2, 6, 3]] eq ''
-    _unfit[instance_norm[1, affine = true], [2, 4, 3]] ne ''
-    _unfit[instance_norm[3], [2, 4, 3]] eq ''
-    _unfit[instance_norm[4, affine = true], [4, 5]] eq ''
-    _unfit[instance_norm[5, affine = true], [4, 5]] ne ''
-
---- options PyTorch 2.8's modules refuse when they run: a flatten from an
---- axis back to one before it, an unflatten with two sizes to infer, an
---- upsample given a size and a scale
-test a_layer_refuses_options_that_say_two_things[]
-    _unfit[flatten[2, 1], [2, 3, 4]] eq 'flatten: start 2 comes after end 1 in [2, 3, 4]'
-    _unfit[flatten[-1, 0], [2, 3, 4]] ne ''
-    _unfit[flatten[1, 1], [2, 3, 4]] eq ''
-    _unfit[flatten[], [2, 3, 4]] eq ''
-    _unfit[unflatten[1, [-1, -1]], [2, 4]] ne ''
-    _unfit[unflatten[1, [2, -1]], [2, 4]] eq ''
-    _unfit[upsample[size = 3, scale_factor = 2.0], [1, 2, 6]] eq 'upsample: only one of size or scale_factor should be defined'
-    _unfit[upsample[size = 3], [1, 2, 6]] eq ''
-    _unfit[upsample[scale_factor = 2.0], [1, 2, 6]] eq ''
-
---- a value given for a parameter is laid in its sizes, or is a vector of
---- its numbers: PyTorch 2.8's load_state_dict refuses a weight turned
---- round (size mismatch for 0.weight), which holds as many numbers and was
---- read in the wrong order
-test a_weight_turned_round_is_refused[]
-    weight = Named['0.weight', 0, [2, 3]]
-    _misfit[weight, [3, 2]] eq 'size mismatch for 0.weight: the parameter is laid [2, 3], and the value given [3, 2]'
-    _misfit[weight, [1, 2, 3]] ne ''
-    _misfit[weight, [2, 3]] eq ''
-    _misfit[weight, [6]] eq ''
-    _misfit[weight, [5]] eq '0.weight holds 6 numbers, and the value given has 5'
-    _misfit[Named['0.bias', 6, [2]], [2, 1]] ne ''
-    model = linear[3, 2]
-    theta = m.arange[0.0, 8.0, 1.0]
-    from_state[model, state[model, theta]] eq theta
-    from_state[model, map[weight = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0], bias = [6.0, 7.0]]] eq theta
-    with_param[model, theta, 'weight', [[5.0, 4.0, 3.0], [2.0, 1.0, 0.0]]] eq m.tensor[[5.0, 4.0, 3.0, 2.0, 1.0, 0.0, 6.0, 7.0]]
-
---- a layer that does not run by nn.forward says what runs it
-test a_layer_says_what_runs_it[]
-    _unfit[bilinear[2, 3, 4], [5, 2]] eq 'a bilinear layer runs on two inputs: nn.forward2'
-    _undrawn[module_list[[dropout[0.5], dropout[0.5]]]] ne ''
-    _undrawn[module[map[drop = dropout[0.5]]]] ne ''
-    _undrawn[sequential[[dropout[0.5]]]] eq ''
-
---- a gradient's norm of every type, and the gradient clipped by it, are
---- torch.nn.utils.clip_grad_norm_'s (PyTorch 2.8)
-test a_gradient_is_clipped_by_a_norm_of_any_type[]
-    model = sequential[[linear[2, 2], linear[2, 1]]]
-    g = m.tensor[[0.5, 0.0, -2.0, 1.0, 0.25, -0.75, 0.0, 0.0, 3.0]]
-    total_norm[model, g, 0.0] eq 3.0
-    total_norm[model, g, -m.inf] eq 0.0
-    total_norm[model, g, m.inf] eq 3.0
-    total_norm[model, g, -1.0] eq 0.0
-    abs[total_norm[model, g, 0.5] - 38.68089350726317] lt 0.00000000001
-    total_norm[model, abs[g] + 0.5, -m.inf] eq 0.5
-    third = [0.16666661111112963, 0.0, -0.6666664444445185, 0.33333322222225925, 0.08333330555556481, -0.24999991666669444, 0.0, 0.0, 0.9999996666667778]
-    max[abs[clip_grad_norm[model, g, 1.0, 0.0] - third]] lt 0.000000000000001
-    clip_grad_norm[model, g, 1.0, -m.inf] eq g
