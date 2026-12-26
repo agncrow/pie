@@ -272,6 +272,11 @@ fn anova[groups]
 fn _ks_p[lam]
     if lam lte 0.0
         return 1.0
+    --- a small distance by the distribution's other series, whose terms fall
+    --- the faster the smaller it is, where the one below needs 4/λ of them
+    if lam lt 1.0
+        u = exp[-pi * pi / (8.0 * lam * lam)]
+        return 1.0 - sqrt[2.0 * pi] / lam * (u + u ^ 9.0 + u ^ 25.0 + u ^ 49.0)
     --- the series, summed in order until a term no longer counts
     total = 0.0
     term = 1.0
@@ -503,3 +508,16 @@ test a_category_never_expected[]
     assert[abs[below.chi2 + 38.57142857142857] lt 0.000000000001 and below.p ne below.p]
     missing = chisq[[1.0, nan], [1.0, 1.0]]
     assert[missing.chi2 ne missing.chi2 and missing.p ne missing.p]
+
+--- data as even as can be is as far from a rejection as can be: scipy
+--- 1.18.1's `special.kolmogorov` at Stephens' distance for (i + ½)/n is 1
+--- whatever n is, where the series of a hundred terms had answered 0.637 of
+--- 5,000 and 0.049 of 100,000; and the two series meet where one hands over
+--- to the other (0.26999967167735456 at 1)
+test an_even_sample_is_uniform[]
+    for n in [10, 1000, 100000]
+        k = kstest[(tensor[range[n]] + 0.5) / float[n], 'uniform']
+        assert[abs[k.p - 1.0] lt 0.000000000001]
+    assert[abs[_ks_p[0.999999999999] - 0.26999967167735456] lt 0.00000000001]
+    assert[abs[_ks_p[1.0] - 0.26999967167735456] lt 0.000000000001]
+    assert[abs[_ks_p[0.5] - 0.9639452436648751] lt 0.000000000001]
