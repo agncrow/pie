@@ -213,6 +213,19 @@ refusal('embedding_between', 'F.embedding[tensor[[1.5]], math.ones[4, 2]]', 'emb
 refusal('bilinear_batch', 'F.bilinear[math.ones[2, 3], math.ones[3, 4], math.ones[5, 3, 4]]', 'bilinear: x1 [2, 3] and x2 [3, 4] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(2, 3), torch.ones(3, 4), torch.ones(5, 3, 4)))
 refusal('bilinear_width', 'F.bilinear[math.ones[4, 3], math.ones[2, 8], math.ones[5, 3, 4]]', 'bilinear: x1 [4, 3] and x2 [2, 8] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(4, 3), torch.ones(2, 8), torch.ones(5, 3, 4)))
 
+# with ceil_mode, a last part window where the input is shorter than the
+# window; without a stride's room for one, none
+given('line3', 1, 2, 3)
+given('plane23', 1, 1, 2, 3)
+case('max_pool_part_window', lambda x: F.max_pool1d(x, 5, 3, ceil_mode=True), ['line3'])
+case('avg_pool_part_window', lambda x: F.avg_pool1d(x, 5, 3, ceil_mode=True), ['line3'])
+case('avg_pool2d_part_window', lambda x: F.avg_pool2d(x, (3, 4), 2, (1, 0), ceil_mode=True), ['plane23'])
+case('lp_pool_part_window', lambda x: F.lp_pool1d(x, 2.0, 5, 3, True), ['line3'])
+refusal('avg_pool3d_smaller', 'F.avg_pool3d[math.ones[1, 1, 3, 5, 3], [4, 1, 1], [3, 4, 3], ceil_mode = true]', 'avg_pool3d: the input [3, 5, 3] is smaller than the window [4, 1, 1]', lambda: F.avg_pool3d(torch.ones(1, 1, 3, 5, 3), (4, 1, 1), (3, 4, 3), ceil_mode=True))
+refusal('avg_pool3d_smaller_padded', 'F.avg_pool3d[math.ones[1, 1, 3, 5, 2], 3, 2, 1]', 'avg_pool3d: the input [3, 5, 2] is smaller than the window [3, 3, 3]', lambda: F.avg_pool3d(torch.ones(1, 1, 3, 5, 2), 3, 2, 1))
+refusal('lp_pool3d_smaller', 'F.lp_pool3d[math.ones[1, 1, 3, 5, 2], 2.0, 3, 2, true]', 'lp_pool3d: the input [3, 5, 2] is smaller than the window [3, 3, 3]', lambda: F.lp_pool3d(torch.ones(1, 1, 3, 5, 2), 2.0, 3, 2, True))
+refusal('max_pool_no_window', 'F.max_pool1d[math.ones[1, 2, 3], 5, 2, ceil_mode = true]', 'max_pool1d: the window (5 taps, dilated 1) is larger than the input padded (3) along axis 0', lambda: F.max_pool1d(torch.ones(1, 2, 3), 5, 2, ceil_mode=True))
+
 # windows of options that make none
 line, taps, plane = torch.ones(1, 1, 6), torch.ones(1, 1, 3), torch.ones(1, 1, 5, 5)
 got = ': kernel_size, stride and dilation are 1 or more, and got '

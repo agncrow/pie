@@ -1027,10 +1027,10 @@ fn pooled_sizes[sizes, kernel, stride, padding, dilation, ceil_mode, what]
     out = []
     for j in range[len[sizes]]
         reach = sizes[j] + 2 * padding[j] - dilation[j] * (kernel[j] - 1) - 1
-        if reach lt 0
-            halt['`what`: the window (`kernel[j]` taps, dilated `dilation[j]`) is larger than the input padded (`sizes[j] + 2 * padding[j]`) along axis `j`']
         if ceil_mode
             reach = reach + stride[j] - 1
+        if reach lt 0
+            halt['`what`: the window (`kernel[j]` taps, dilated `dilation[j]`) is larger than the input padded (`sizes[j] + 2 * padding[j]`) along axis `j`']
         o = reach / stride[j] + 1
         if ceil_mode and (o - 1) * stride[j] gte sizes[j] + padding[j]
             o = o - 1
@@ -1092,7 +1092,8 @@ fn max_pool_flat[v, planes, sizes, kernel, stride, padding, dilation, ceil_mode,
 --- the window's numbers added in order and divided by its size — with its
 --- padding where count_include_pad, without where not — or by
 --- divisor_override (avg_pool2d and avg_pool3d take one). stride 0 is
---- the kernel's size
+--- the kernel's size. avg_pool3d takes no input smaller than its window,
+--- however padded, as PyTorch's does not
 fn avg_pool1d[x, kernel_size, stride = 0, padding = 0, ceil_mode = false, count_include_pad = true]
     return _avg_pool[x, 1, kernel_size, stride, padding, ceil_mode, count_include_pad, 0, 'avg_pool1d']
 
@@ -1115,6 +1116,9 @@ fn _avg_pool[x, d, kernel_size, stride, padding, ceil_mode, count_include_pad, d
 fn avg_pool_flat[v, planes, sizes, kernel, stride, padding, ceil_mode, count_include_pad, divisor_override, what]
     undilated = windows.each[1, len[sizes], what]
     _pool_checks[kernel, stride, padding, undilated, what]
+    for j in range[len[sizes]]
+        if len[sizes] eq 3 and sizes[j] lt kernel[j]
+            halt['`what`: the input `str[sizes]` is smaller than the window `str[kernel]`']
     at = pooled_sizes[sizes, kernel, stride, padding, undilated, ceil_mode, what]
     t = windows.table[sizes, kernel, stride, padding, undilated, at]
     sums = _summed[concat[v, math.zeros[1]], windows.pooled[t, planes, shapes.product[sizes]]]
