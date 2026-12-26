@@ -770,6 +770,8 @@ fn _unfit[layer, dims]
     f = layer.form
     k = len[dims]
     shown = str[dims]
+    if f eq 'bilinear'
+        return 'a bilinear layer runs on two inputs: nn.forward2'
     if f eq 'linear' and (k eq 0 or dims[k - 1] ne layer.ints[0])
         return 'linear: input.size(-1) must be equal to in_features. Expected `layer.ints[0]`, got `shown`'
     if f eq 'layer_norm' or f eq 'rms_norm'
@@ -1040,7 +1042,6 @@ fn _around[v, dims, dim]
     after = shapes.product[slice[dims, a + 1, len[dims]]]
     return m.reshape[v, before, dims[a], after]
 
---- an activation layer run on x
 --- a convolution layer run on flat numbers: its weight and bias read from
 --- theta, the input padded by its padding_mode first where that is not
 --- zeros (then convolved with no padding, as PyTorch's layer does)
@@ -1277,6 +1278,8 @@ fn _state_dims[layer, dims, size]
         out = push[out, n]
     return push[out, size]
 
+--- an activation layer run on x, number by number (a glu and the
+--- softmaxes run along an axis, in _run)
 fn _activated[layer, x]
     f = layer.form
     v = layer.floats
@@ -1322,14 +1325,6 @@ fn _activated[layer, x]
         return functional.leaky_relu[x, v[0]]
     if f eq 'threshold'
         return functional.threshold[x, v[0], v[1]]
-    if f eq 'glu'
-        return functional.glu[x, layer.ints[0]]
-    if f eq 'softmax'
-        return functional.softmax[x, layer.ints[0]]
-    if f eq 'log_softmax'
-        return functional.log_softmax[x, layer.ints[0]]
-    if f eq 'softmin'
-        return functional.softmin[x, layer.ints[0]]
     halt['nn.forward: no layer of the form `f`']
 
 --- forward2[layer, theta, x1, x2]: a layer of two inputs run on them
@@ -1840,11 +1835,17 @@ fn _decoder_layer_sites[layer, t, s, n]
 --- pass runs them, a dropout of each attention's weights included — beside
 --- g past the draws (`rng.Floats`); y is a decoder's memory, a
 --- transformer's target or an attention's key. Hand the values to the
---- forward pass as its noise. A model made by nn.module runs by a function
---- the program writes: draw each part's noise in the order it runs them
+--- forward pass as its noise. A model made by nn.module or nn.module_list
+--- runs by a function the program writes: draw each part's noise in the
+--- order it runs them. (PyTorch draws in the order the numbers lie in
+--- memory, and a batch-first recurrent or attention layer hands on a
+--- time-first answer turned round: a dropout layer of the program's own on
+--- that answer has PyTorch's draws, laid batch first here and time first
+--- there)
 fn dropout_noise[model, g, x, y = 0.0]
-    if model.form eq 'module'
-        halt['a model made by nn.module runs by a forward function the program writes: draw each part’s noise, nn.dropout_noise of the part, in the order the function runs them']
+    why = _undrawn[model]
+    if why ne ''
+        halt[why]
     out = m.zeros[0]
     at = g
     for site in _sites[model, x.shape, (m.zeros[1] + y).shape]
@@ -1852,6 +1853,13 @@ fn dropout_noise[model, g, x, y = 0.0]
         out = concat[out, d.values]
         at = d.generator
     return rng.Floats[out, at]
+
+--- why a model's draws are not its layers' in order, or nothing where they
+--- are
+fn _undrawn[model]
+    if model.form eq 'module' or model.form eq 'list'
+        return 'a model made by nn.module or nn.module_list runs by a forward function the program writes: draw each part’s noise, nn.dropout_noise of the part, in the order the function runs them'
+    return ''
 
 --- param[model, theta, path]: a parameter by its name in the model's
 --- state (`weight`, `0.bias`), laid as PyTorch lays it
@@ -2419,3 +2427,10 @@ test a_weight_turned_round_is_refused[]
     from_state[model, state[model, theta]] eq theta
     from_state[model, map[weight = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0], bias = [6.0, 7.0]]] eq theta
     with_param[model, theta, 'weight', [[5.0, 4.0, 3.0], [2.0, 1.0, 0.0]]] eq m.tensor[[5.0, 4.0, 3.0, 2.0, 1.0, 0.0, 6.0, 7.0]]
+
+--- a layer that does not run by nn.forward says what runs it
+test a_layer_says_what_runs_it[]
+    _unfit[bilinear[2, 3, 4], [5, 2]] eq 'a bilinear layer runs on two inputs: nn.forward2'
+    _undrawn[module_list[[dropout[0.5], dropout[0.5]]]] ne ''
+    _undrawn[module[map[drop = dropout[0.5]]]] ne ''
+    _undrawn[sequential[[dropout[0.5]]]] eq ''
