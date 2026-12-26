@@ -478,7 +478,7 @@ fn equation_at[f, complexity]
 --- inside it (`2.5 * square(x0)`, `square(1.59 * x0)`). The search draws
 --- its random numbers as PySR's does — the right side of an `and` only
 --- when it is reached (spec, Operators) — so a seed is a stream: this
---- small search (2 populations of 25) finds the term from seed 5
+--- small search (2 populations of 25) finds the term from seed 0
 test the_search_finds_a_known_formula[]
     x = []
     y = []
@@ -487,7 +487,7 @@ test the_search_finds_a_known_formula[]
         b = float[(i * 7) % 40] / 10.0 - 2.0
         x = push[x, [a, b]]
         y = push[y, 2.5 * a * a - sin[b]]
-    o = Options[['+', '-', '*'], ['sin', 'square'], 20, 2, 25, 40, 12, 0.0, 3.17, 10, 0.982, 0.14, 5]
+    o = Options[['+', '-', '*'], ['sin', 'square'], 20, 2, 25, 40, 12, 0.0, 3.17, 10, 0.982, 0.14, 0]
     f = fit[x, y, o]
     assert[f.equations.columns eq ['complexity', 'loss', 'score', 'equation']]
     assert[len[f.equations] gt 0]

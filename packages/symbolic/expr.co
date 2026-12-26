@@ -120,19 +120,14 @@ fn apply_binary[op, a, b]
         return a .^ b
     return error['symbolic: no binary operator named `op`', 'symbolic']
 
---- a number as an equation shows it: whole numbers bare, others with five
---- decimals and no trailing zeros
+--- a number as an equation shows it: with every digit it holds, as PySR
+--- writes one, so that the equation read back is the one that was fitted
 fn shown_number[v]
-    if v eq floor[v] and abs[v] lt 1000000.0
-        return '`int[v]`'
-    s = fmt[v, decimals = 5]
-    while ends[s, '0']
-        s = slice[s, 0, len[s] - 1]
-    if ends[s, '.']
-        s = slice[s, 0, len[s] - 1]
-    return s
+    return '`v`'
 
---- node `i` as an equation: infix, an operator's operands in brackets
+--- node `i` as an equation: infix, an operator's operands in brackets, as
+--- is a negative constant raised to a power (`-2 ^ x0` reads as
+--- `-(2 ^ x0)`)
 fn shown_at[t, i]
     n = t[i]
     op = n.op
@@ -142,7 +137,10 @@ fn shown_at[t, i]
         return 'x`n.feature`'
     if arity[op] eq 1
         return '`op`(`shown_at[t, i + 1]`)'
-    return '(`shown_at[t, i + 1]` `op` `shown_at[t, child_b[t, i]]`)'
+    a = shown_at[t, i + 1]
+    if op eq '^' and starts[a, '-']
+        a = '(`a`)'
+    return '(`a` `op` `shown_at[t, child_b[t, i]]`)'
 
 fn shown[t]
     return shown_at[t, 0]
@@ -239,7 +237,7 @@ fn with_constants[t, found]
     return out
 
 --- the subtree at `i` with its constants folded: an operator over
---- constants is a constant
+--- constants is a constant, where its value is a finite number
 fn fold_at[t, i]
     n = t[i]
     k = arity[n.op]
@@ -249,18 +247,19 @@ fn fold_at[t, i]
     if k eq 1
         if a[0].op eq 'c'
             v = apply_unary[n.op, tensor[[a[0].value]]]
-            if v.ok
+            if v.ok and abs[v[0]] lt inf
                 return constant[v[0]]
         return unary[n.op, a]
     b = fold_at[t, child_b[t, i]]
     if a[0].op eq 'c' and b[0].op eq 'c'
         v = apply_binary[n.op, tensor[[a[0].value]], tensor[[b[0].value]]]
-        if v.ok
+        if v.ok and abs[v[0]] lt inf
             return constant[v[0]]
     return binary[n.op, a, b]
 
 --- the subtree at `i` with two constants under one commutative operator
---- combined: `c1 + (c2 + e)` is `c3 + e`, `c1 * (e * c2)` is `c3 * e`
+--- combined: `c1 + (c2 + e)` is `c3 + e`, `c1 * (e * c2)` is `c3 * e`,
+--- where the third is a finite number
 fn combine_at[t, i]
     n = t[i]
     k = arity[n.op]
@@ -282,14 +281,18 @@ fn combine_at[t, i]
             second = node_at[below, child_b[below, 0]]
             if first[0].op eq 'c'
                 merged = apply_binary[op, tensor[[outer[0].value]], tensor[[first[0].value]]]
-                return binary[op, constant[merged[0]], second]
+                if abs[merged[0]] lt inf
+                    return binary[op, constant[merged[0]], second]
             if second[0].op eq 'c'
                 merged = apply_binary[op, tensor[[outer[0].value]], tensor[[second[0].value]]]
-                return binary[op, first, constant[merged[0]]]
+                if abs[merged[0]] lt inf
+                    return binary[op, first, constant[merged[0]]]
     return binary[op, a, b]
 
+--- the tree with its constants folded and then combined (PySR's
+--- `simplify_tree` and `combine_operators`, in its order)
 fn simplify[t]
-    return fold_at[combine_at[t, 0], 0]
+    return combine_at[fold_at[t, 0], 0]
 
 --- a standard normal draw from two uniform ones (Box–Muller), for a
 --- single number: `randn` makes a tensor
@@ -320,22 +323,19 @@ fn append_random_op[t, binary_ops, unary_ops, nfeatures]
     return replace_at[t, k, random_op_node[binary_ops, unary_ops, nfeatures]]
 
 --- a random tree of `n` nodes, as PySR grows one: a leaf, then leaves
---- replaced by operators while nodes remain (a binary operator where two
---- or more remain, a unary one otherwise)
+--- replaced by operators while nodes remain, each drawn from all of them
+--- (from the unary ones where one node remains; none left to draw ends
+--- it)
 fn random_tree[n, binary_ops, unary_ops, nfeatures]
     t = random_leaf[nfeatures]
     while len[t] lt n
-        remaining = n - len[t]
         k = random_index[t, 'leaf']
-        if remaining eq 1 or len[binary_ops] eq 0
+        if n - len[t] gt 1 and len[binary_ops] gt 0
+            t = replace_at[t, k, random_op_node[binary_ops, unary_ops, nfeatures]]
+        else
             if len[unary_ops] eq 0
                 return t
             t = replace_at[t, k, unary[unary_ops[rand[len[unary_ops]]], random_leaf[nfeatures]]]
-        else
-            if len[unary_ops] gt 0 and rand[] lt 0.5
-                t = replace_at[t, k, unary[unary_ops[rand[len[unary_ops]]], random_leaf[nfeatures]]]
-            else
-                t = replace_at[t, k, binary[binary_ops[rand[len[binary_ops]]], random_leaf[nfeatures], random_leaf[nfeatures]]]
     return t
 
 --- a random constant scaled by a random factor, larger at a higher
@@ -359,10 +359,10 @@ fn mutate_operator[t, binary_ops, unary_ops]
     if k lt 0
         return t
     n = t[k]
-    op = unary_ops[rand[len[unary_ops]]]
+    ops = unary_ops
     if arity[n.op] eq 2
-        op = binary_ops[rand[len[binary_ops]]]
-    return replace_at[t, k, concat[[Node[op, 0.0, 0, n.size]], slice[t, k + 1, k + n.size]]]
+        ops = binary_ops
+    return replace_at[t, k, concat[[Node[ops[rand[len[ops]]], 0.0, 0, n.size]], slice[t, k + 1, k + n.size]]]
 
 --- a random feature node pointed at another feature
 fn mutate_feature[t, nfeatures]
@@ -496,3 +496,56 @@ test constants_fold_and_mutations_keep_their_shape[]
     v = rotate[binary['+', binary['*', feature[0], feature[1]], constant[1.0]]]
     assert[size[v] eq 5]
     assert[shown[v] eq '(x0 * (x1 + 1))' or shown[v] eq '((x0 + 1) * x1)']
+
+--- an equation holds the constants that were fitted, every digit, as
+--- PySR's does (2.6.2 writes 4.647390000486057e-5 for a constant this
+--- size), and a negative one raised to a power is in brackets: read back,
+--- `(-2 ^ x0)` is `-(2 ^ x0)`
+test shows_the_equation_that_was_fitted[]
+    assert[shown[constant[0.00004647390000486057]] eq '0.00004647390000486057']
+    assert[shown[constant[0.1 + 0.2]] eq '0.30000000000000004']
+    assert[shown[constant[1000000.0]] eq '1000000']
+    assert[shown[binary['^', constant[-2.0], feature[0]]] eq '((-2) ^ x0)']
+    assert[shown[binary['^', feature[0], constant[-2.0]]] eq '(x0 ^ -2)']
+    assert[shown[binary['-', feature[0], constant[-1.5]]] eq '(x0 - -1.5)']
+
+--- constants are folded before they are combined, so one pass leaves none
+--- for a second, and into finite numbers only, as PySR folds: an endless
+--- one would show no equation, and 0 times it is no number
+test simplifies_in_one_pass_to_finite_numbers[]
+    t = binary['+', constant[1.0], binary['+', binary['*', constant[2.0], constant[3.0]], feature[0]]]
+    assert[shown[simplify[t]] eq '(7 + x0)']
+    steep = unary['tanh', binary['*', feature[0], unary['exp', constant[1000.0]]]]
+    assert[shown[simplify[steep]] eq 'tanh((x0 * exp(1000)))']
+    huge = constant[10.0 ^ 200.0]
+    u = binary['*', huge, binary['*', huge, feature[0]]]
+    assert[evaluate[u, [tensor[[0.0]]]][0] eq 0.0]
+    assert[evaluate[simplify[u], [tensor[[0.0]]]][0] eq 0.0]
+
+--- an operator is swapped where there is none of the other arity to draw
+test swaps_an_operator_for_one_of_its_arity[]
+    seed[5]
+    none = slice[['sin'], 0, 0]
+    t = binary['+', feature[0], feature[1]]
+    u = unary['sin', feature[0]]
+    for r in range[20]
+        assert[shown[mutate_operator[t, ['+', '*'], none]] in ['(x0 + x1)', '(x0 * x1)']]
+        assert[shown[mutate_operator[u, none, ['sin', 'exp']]] in ['sin(x0)', 'exp(x0)']]
+
+--- a tree is grown from all the operators alike: of four binary ones and a
+--- unary one, 0.240 of the operators in trees of 20 nodes are unary, as
+--- PySR grows them (SymbolicRegression.jl 2.6.0, 20000 trees)
+test grows_a_tree_from_all_the_operators[]
+    seed[2]
+    unaries = 0
+    operators = 0
+    for r in range[300]
+        c = counts[random_tree[20, ['+', '-', '*', '/'], ['sin'], 2]]
+        assert[c.nodes eq 20]
+        unaries = unaries + c.operators - c.binaries
+        operators = operators + c.operators
+    share = float[unaries] / operators
+    assert[abs[share - 0.24] lt 0.02, 'a share of `share`']
+    none = slice[['sin'], 0, 0]
+    assert[size[random_tree[6, none, ['sin'], 2]] eq 6]
+    assert[size[random_tree[6, none, none, 2]] eq 1]
