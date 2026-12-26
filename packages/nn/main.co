@@ -2231,7 +2231,7 @@ fn ranges[model, paths]
 --- total_norm[model, g]: the norm of the norms of g's parameters, each
 --- taken alone as PyTorch takes each parameter's gradient
 --- (torch.nn.utils.get_total_norm); norm_type m.inf is the largest number
---- held
+--- held, -m.inf the smallest, 0 how many are not zero
 fn total_norm[model, g, norm_type = 2.0]
     if len[g] ne size[model]
         halt['the gradient holds `len[g]` numbers and the model `size[model]`']
@@ -2246,6 +2246,10 @@ fn _vector_norm[v, p]
         return 0.0
     if p eq m.inf
         return m.max[m.abs[v]]
+    if p eq -m.inf
+        return m.min[m.abs[v]]
+    if p eq 0.0
+        return float[m.sum[v ne 0.0]]
     if p eq 2.0
         return sqrt[m.sum[v .* v]]
     if p eq 1.0
@@ -2434,3 +2438,18 @@ test a_layer_says_what_runs_it[]
     _undrawn[module_list[[dropout[0.5], dropout[0.5]]]] ne ''
     _undrawn[module[map[drop = dropout[0.5]]]] ne ''
     _undrawn[sequential[[dropout[0.5]]]] eq ''
+
+--- a gradient's norm of every type, and the gradient clipped by it, are
+--- torch.nn.utils.clip_grad_norm_'s (PyTorch 2.8)
+test a_gradient_is_clipped_by_a_norm_of_any_type[]
+    model = sequential[[linear[2, 2], linear[2, 1]]]
+    g = m.tensor[[0.5, 0.0, -2.0, 1.0, 0.25, -0.75, 0.0, 0.0, 3.0]]
+    total_norm[model, g, 0.0] eq 3.0
+    total_norm[model, g, -m.inf] eq 0.0
+    total_norm[model, g, m.inf] eq 3.0
+    total_norm[model, g, -1.0] eq 0.0
+    abs[total_norm[model, g, 0.5] - 38.68089350726317] lt 0.00000000001
+    total_norm[model, abs[g] + 0.5, -m.inf] eq 0.5
+    third = [0.16666661111112963, 0.0, -0.6666664444445185, 0.33333322222225925, 0.08333330555556481, -0.24999991666669444, 0.0, 0.0, 0.9999996666667778]
+    max[abs[clip_grad_norm[model, g, 1.0, 0.0] - third]] lt 0.000000000000001
+    clip_grad_norm[model, g, 1.0, -m.inf] eq g
