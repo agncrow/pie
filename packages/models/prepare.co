@@ -11,13 +11,15 @@ struct Split [x_train, y_train, x_test, y_test]
 struct Scale [means, spreads]
 struct Labels [names]
 
---- the rows numbered 0 to n − 1 in a random order
+--- the rows numbered 0 to n − 1 in a random order, each order as likely
+--- as another: a place takes one of the rows not yet placed (to swap it
+--- with any row at all favours some orders over others)
 fn shuffled[n]
     order = []
     for i in range[n]
         order = push[order, i]
     for i in range[n]
-        j = rand[n]
+        j = rand[i, n - 1]
         held = order[i]
         order[i] = order[j]
         order[j] = held
@@ -145,3 +147,18 @@ test expands_and_encodes[]
     l = labels[['pear', 'apple', 'pear', 'fig']]
     assert[l.names eq ['apple', 'fig', 'pear']]
     assert[codes[l, ['pear', 'fig', 'plum']] eq [2, 1, -1]]
+
+--- each of the six orders of three rows comes as often as another: 6,000
+--- shuffles that swapped a row with any at all, itself placed or not, had
+--- a chi-square of 60 over the six (p 1e-11), and have one of 3.7
+test shuffles_fairly[]
+    seed[1]
+    counts = zeros[27]
+    for t in range[6000]
+        o = shuffled[3]
+        place = o[0] * 9 + o[1] * 3 + o[2]
+        counts[place] = counts[place] + 1.0
+    orders = for place in [5, 7, 11, 15, 19, 21]
+        counts[place]
+    assert[sum[orders] eq 6000.0]
+    assert[stats.chisq[orders, full[6, 1000.0]].p gt 0.001]
