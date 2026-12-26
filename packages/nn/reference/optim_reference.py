@@ -196,6 +196,15 @@ sched_cases = [
     ('sequential_cosine', 'sgd', lambda o: L.SequentialLR(o, [L.LinearLR(o, start_factor=0.1, total_iters=5), L.CosineAnnealingLR(o, T_max=20)], milestones=[5]), 'none', False),
     ('chained', 'sgd', lambda o: L.ChainedScheduler([L.ConstantLR(o, factor=0.5, total_iters=3), L.ExponentialLR(o, gamma=0.9)]), 'none', False),
     ('sequential_then', 'sgd', lambda o: L.ChainedScheduler([L.SequentialLR(o, [L.ConstantLR(o, factor=0.5, total_iters=3), L.ExponentialLR(o, gamma=0.9)], milestones=[4]), L.StepLR(o, step_size=5, gamma=0.5)]), 'none', False),
+    # milestones out of order, which PyTorch takes and bisects as they lie
+    ('sequential_unordered', 'sgd', lambda o: L.SequentialLR(o, [L.ConstantLR(o, factor=0.5, total_iters=3), L.ExponentialLR(o, gamma=0.9), L.StepLR(o, step_size=4, gamma=0.5)], milestones=[10, 5]), 'none', False),
+    # periods that are no whole number of steps
+    ('step_between', 'sgd', lambda o: L.StepLR(o, step_size=2.5, gamma=0.5), 'none', False),
+    ('multi_step_between', 'sgd', lambda o: L.MultiStepLR(o, milestones=[2.5, 7.0, 12.0], gamma=0.3), 'none', False),
+    ('constant_between', 'sgd', lambda o: L.ConstantLR(o, factor=0.25, total_iters=2.5), 'none', False),
+    ('linear_between', 'sgd', lambda o: L.LinearLR(o, start_factor=0.2, end_factor=0.9, total_iters=7.5), 'none', False),
+    ('polynomial_between', 'sgd', lambda o: L.PolynomialLR(o, total_iters=7.5, power=2.0), 'none', False),
+    ('cosine_between', 'sgd', lambda o: L.CosineAnnealingLR(o, T_max=7.3, eta_min=0.001), 'none', False),
     ('plateau', 'sgd', lambda o: L.ReduceLROnPlateau(o, mode='min', factor=0.5, patience=2, threshold=0.01, cooldown=1, min_lr=0.001), 'falling', False),
     ('plateau_max_abs', 'sgd', lambda o: L.ReduceLROnPlateau(o, mode='max', threshold_mode='abs', threshold=0.1, patience=1, factor=0.3), 'rising', False),
 ]

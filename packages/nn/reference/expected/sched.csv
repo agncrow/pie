@@ -20,5 +20,12 @@ sequential,sgd,none,false
 sequential_cosine,sgd,none,false
 chained,sgd,none,false
 sequential_then,sgd,none,false
+sequential_unordered,sgd,none,false
+step_between,sgd,none,false
+multi_step_between,sgd,none,false
+constant_between,sgd,none,false
+linear_between,sgd,none,false
+polynomial_between,sgd,none,false
+cosine_between,sgd,none,false
 plateau,sgd,falling,false
 plateau_max_abs,sgd,rising,false

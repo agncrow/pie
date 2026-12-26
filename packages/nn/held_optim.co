@@ -157,7 +157,7 @@ test options_are_refused_as_pytorch_refuses_them[]
     optim._refused[math.nan, 'adam'] eq true
     optim._refused[math.nan, 'sgd'] eq false
     optim._refused[-0.1, 'adam'] and optim._refused[-0.1, 'sgd'] eq true
-    optim._refused[math.inf, 'adam'] or optim._refused[-0.0, 'adam'] eq false
+    (optim._refused[math.inf, 'adam'] or optim._refused[-0.0, 'adam']) eq false
 
 --- groups are made before a step and before a schedule, which would keep
 --- the old groups' rates: the new ones' were lost, or the step stopped
@@ -218,6 +218,20 @@ fn schedule_of[name, opt]
         return lrs.exponential_lr[lrs.constant_lr[opt, factor = 0.5, total_iters = 3], 0.9]
     if name eq 'sequential_then'
         return lrs.step_lr[schedule_of['sequential', opt], 5, gamma = 0.5]
+    if name eq 'sequential_unordered'
+        return lrs.sequential_lr[lrs.step_lr[schedule_of['chained', opt], 4, gamma = 0.5], [10, 5]]
+    if name eq 'step_between'
+        return lrs.step_lr[opt, 2.5, gamma = 0.5]
+    if name eq 'multi_step_between'
+        return lrs.multi_step_lr[opt, [2.5, 7.0, 12.0], gamma = 0.3]
+    if name eq 'constant_between'
+        return lrs.constant_lr[opt, factor = 0.25, total_iters = 2.5]
+    if name eq 'linear_between'
+        return lrs.linear_lr[opt, start_factor = 0.2, end_factor = 0.9, total_iters = 7.5]
+    if name eq 'polynomial_between'
+        return lrs.polynomial_lr[opt, total_iters = 7.5, power = 2.0]
+    if name eq 'cosine_between'
+        return lrs.cosine_annealing_lr[opt, 7.3, eta_min = 0.001]
     if name eq 'plateau'
         return lrs.reduce_lr_on_plateau[opt, mode = 'min', factor = 0.5, patience = 2, threshold = 0.01, cooldown = 1, min_lr = 0.001]
     if name eq 'plateau_max_abs'
@@ -309,6 +323,12 @@ fn sched_groups_disagreements[]
 test schedules_of_three_groups_agree_with_pytorch_exactly[]
     sched_groups_disagreements[] eq []
 
+--- the first schedule attached, as it stands at an epoch
+fn at_step[opt, epoch]
+    s = opt.schedules[0]
+    s.last_epoch = epoch
+    return s
+
 --- where PyTorch's division by zero stops a schedule, why: the rate was
 --- NaN, and theta after it. A one cycle of 10 steps rises over a tenth of
 --- them in no steps at all, and of three tenths in two
@@ -327,7 +347,15 @@ test a_schedule_says_why_it_has_no_rate[]
     off.last_epoch = 2
     lrs._no_rate[off, false] ne ''
     lrs._no_rate[lrs.linear_lr[opt, total_iters = 0].schedules[0], true] ne ''
-    lrs._counts[2.5] or lrs._counts[0.0] or lrs._counts[-5.0] or lrs._counts[math.nan] eq false
+    lrs._no_rate[at_step[lrs.step_lr[opt, 0], 1], false] ne ''
+    lrs._no_rate[at_step[lrs.cosine_annealing_lr[opt, 0], 1], false] ne ''
+    --- 21 / 1.4 is 15, a cosine at its lowest: epoch 22 divides by that 0
+    lrs._no_rate[at_step[lrs.cosine_annealing_lr[opt, 1.4], 21], false] eq ''
+    lrs._no_rate[at_step[lrs.cosine_annealing_lr[opt, 1.4], 22], false] ne ''
+    lrs._no_rate[at_step[lrs.polynomial_lr[opt, total_iters = 4, power = -1.0], 3], false] eq ''
+    lrs._no_rate[at_step[lrs.polynomial_lr[opt, total_iters = 4, power = -1.0], 4], false] ne ''
+    lrs._no_rate[at_step[lrs.polynomial_lr[opt, total_iters = 0, power = -1.0], 1], false] eq ''
+    (lrs._counts[2.5] or lrs._counts[0.0] or lrs._counts[-5.0] or lrs._counts[math.nan]) eq false
     lrs._counts[1.0] and lrs._counts[12.0] eq true
 
 --- the gradient's clipping -------------------------------------------------
