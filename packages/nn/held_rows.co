@@ -1,6 +1,7 @@
---- what held_functional.co and held_dropout.co read their cases with: the
---- inputs reference/functional_reference.py writes, the weights it sums a
---- value with, and how far two rows are apart
+--- what held_functional.co, held_dropout.co and held_losses.co read their
+--- cases with: the inputs their reference scripts write, the weights those
+--- sum a value with, how far two rows are apart, and what a program run by
+--- itself says
 use math, frame
 
 --- an input: its numbers, flat, and its sizes
@@ -19,9 +20,10 @@ fn sizes[given]
         out = push[out, int[d]]
     return out
 
---- every input by name; `none`, an input a case does not take, one zero
-fn inputs[]
-    rows = frame.load['packages/nn/reference/data/fn_inputs.csv']
+--- every input of a file by name; `none`, an input a case does not take,
+--- one zero
+fn inputs[file = 'fn_inputs']
+    rows = frame.load['packages/nn/reference/data/`file`.csv']
     out = map[]
     for i in range[len[rows]]
         out[str[rows.name[i]]] = Input[math.tensor[numbers[str[rows.values[i]]]], sizes[str[rows.dims[i]]]]
@@ -58,6 +60,39 @@ fn apart[got, want]
                 d = inf
             gap = max[gap, d]
     return gap
+
+--- what each program says, its errors too, and last its exit status. Each
+--- is run by itself, by the crow that CROW names (`crow` unless set), eight
+--- at a time, in a folder of the name given
+fn said_by[names, programs, folder]
+    crow = env['CROW', 'crow']
+    at = '.crow_build/`folder`'
+    made = mkdir[at]
+    for i in range[len[names]]
+        kept = write['`at`/`names[i]`.co', programs[i]]
+    ran = shell['ls `at`/*.co | xargs -P 8 -n 1 sh -c \'`crow` run -i "$0" > "$0.said" 2>&1; echo "status $?" >> "$0.said"\'']
+    out = []
+    for name in names
+        out = push[out, read['`at`/`name`.co.said']]
+    gone = rm[at]
+    return out
+
+--- the calls PyTorch refuses that pie answers, or stops on with other
+--- words than the case holds: the cases of a file of reference/expected. A
+--- refusal stops the program, so each call is a program of its own
+fn unrefused[file]
+    cases = frame.load['packages/nn/reference/expected/`file`.csv']
+    names = []
+    programs = []
+    for i in range[len[cases]]
+        names = push[names, str[cases.case[i]]]
+        programs = push[programs, 'use math\nuse nn.functional as F\nlog[`str[cases.call[i]]`]\n']
+    said = said_by[names, programs, file]
+    out = []
+    for i in range[len[names]]
+        if 'status 0' in said[i] or not (str[cases.says[i]] in said[i])
+            out = push[out, '`names[i]`: `trim[said[i]]`']
+    return out
 
 test a_nan_is_apart_from_a_number[]
     apart[tensor[[1.0, nan]], tensor[[1.0, 2.0]]] eq inf

@@ -492,6 +492,11 @@ fn pairwise_distance[x1, x2, p = 2.0, eps = 0.000001]
     return _norm_along[d, p, len[d.shape] - 1]
 
 --- the losses -------------------------------------------------------------
+---
+--- A loss is worked out on its numbers laid flat, or in rows of classes,
+--- and its terms are laid back in x's sizes. A model's answer has axes that
+--- are known only as the program runs, and a function here takes tensors of
+--- one number of axes: handed the flat numbers, it takes any.
 
 --- a loss's terms reduced: their mean or their sum
 fn _reduce[terms, reduction, name]
@@ -500,6 +505,37 @@ fn _reduce[terms, reduction, name]
     if reduction eq 'sum'
         return sum[terms]
     halt['`name`: reduction is mean or sum (`name`_each answers each term), got `reduction`']
+
+--- numbers no less than 0: 0 for one below it. The gradient passes at 0
+--- itself, as PyTorch's clamp(min = 0) passes it and its relu does not, so
+--- a margin that is just met still pushes
+fn _no_less[x]
+    return where[x lt 0.0, math.zeros[len[x]], x]
+
+--- a copy of small numbers that the gradient takes for constants: `round`
+--- passes none, and a number times 2^900 is whole, so the copy is the
+--- number
+fn _still[x]
+    return round[x * 2.0 ^ 900] / 2.0 ^ 900
+
+--- refuse a target of other sizes than x's, which broadcast against it
+--- would hold each number to the targets of others
+fn _same_sizes[s, given, what]
+    if not (s eq given)
+        halt['`what`: x is `str[s]` and the target `str[given]`: one target for each number of x']
+
+--- numbers in rows of the last axis of sizes `s`, whatever is before it: one
+--- row for a vector
+fn _items[flat, s]
+    d = s[len[s] - 1]
+    return reshape[flat, shapes.product[slice[s, 0, len[s] - 1]], d]
+
+--- a number for each of those rows, laid as the axes before the last: one
+--- number for a vector
+fn _per_item[terms, s]
+    if len[s] eq 1
+        return terms
+    return shapes.laid[terms, slice[s, 0, len[s] - 1]]
 
 --- mse_loss: (x − target)²
 fn mse_loss_each[x, target]
@@ -520,21 +556,31 @@ fn l1_loss[x, target, reduction = 'mean']
 --- beta, z − 0.5 · beta elsewhere
 fn smooth_l1_loss_each[x, target, beta = 1.0]
     z = abs[x - target]
+    return shapes.laid[_smooth_l1[math.flatten[z], beta], z.shape]
+
+fn smooth_l1_loss[x, target, reduction = 'mean', beta = 1.0]
+    return _reduce[_smooth_l1[math.flatten[abs[x - target]], beta], reduction, 'smooth_l1_loss']
+
+fn _smooth_l1[z, beta]
+    if beta lt 0.0
+        halt['smooth_l1_loss: beta is `beta`, below 0']
     if beta eq 0.0
         return z
     return where[z lt beta, z .* z * 0.5 / beta, z - 0.5 * beta]
-
-fn smooth_l1_loss[x, target, reduction = 'mean', beta = 1.0]
-    return _reduce[math.flatten[smooth_l1_loss_each[x, target, beta]], reduction, 'smooth_l1_loss']
 
 --- huber_loss: 0.5 · z² where z = |x − target| is below delta,
 --- delta · (z − 0.5 · delta) elsewhere
 fn huber_loss_each[x, target, delta = 1.0]
     z = abs[x - target]
-    return where[z lt delta, z .* z * 0.5, (z - 0.5 * delta) * delta]
+    return shapes.laid[_huber[math.flatten[z], delta], z.shape]
 
 fn huber_loss[x, target, reduction = 'mean', delta = 1.0]
-    return _reduce[math.flatten[huber_loss_each[x, target, delta]], reduction, 'huber_loss']
+    return _reduce[_huber[math.flatten[abs[x - target]], delta], reduction, 'huber_loss']
+
+fn _huber[z, delta]
+    if delta lte 0.0
+        halt['huber_loss: delta is `delta`, not above 0']
+    return where[z lt delta, z .* z * 0.5, (z - 0.5 * delta) * delta]
 
 --- ln(x) held no lower than −100, as PyTorch's binary cross-entropy holds
 --- it: 0 reads as −100, never −∞
@@ -551,128 +597,146 @@ fn _ln1m_floor[x]
     least = _zeros_like[x] - 100.0
     return where[pos, where[l gt -100.0, l, least], least]
 
+--- refuse numbers, laid flat, that are no probabilities (NaN is none)
+fn _probabilities[p, what]
+    if len[p] gt 0
+        if not (min[p] gte 0.0 and max[p] lte 1.0)
+            halt['`what` holds probabilities, from 0 to 1']
+
 --- binary_cross_entropy: −(t · ln x + (1 − t) · ln(1 − x)) of
---- probabilities x, each logarithm held no lower than −100; weighted by
---- `weight`, which broadcasts
+--- probabilities x and t, each logarithm held no lower than −100; weighted
+--- by `weight`, which broadcasts
 fn binary_cross_entropy_each[x, target, weight = 1.0]
-    if min[x] lt 0.0 or max[x] gt 1.0
-        halt['binary_cross_entropy: x holds probabilities, from 0 to 1']
-    return ((target - 1.0) .* _ln1m_floor[x] - target .* _ln_floor[x]) .* weight
+    return shapes.laid[_bce[math.flatten[x], math.flatten[target], math.flatten[target * 0.0 + weight], x.shape, target.shape], x.shape]
 
 fn binary_cross_entropy[x, target, weight = 1.0, reduction = 'mean']
-    return _reduce[math.flatten[binary_cross_entropy_each[x, target, weight]], reduction, 'binary_cross_entropy']
+    return _reduce[_bce[math.flatten[x], math.flatten[target], math.flatten[target * 0.0 + weight], x.shape, target.shape], reduction, 'binary_cross_entropy']
+
+fn _bce[x, t, w, s, given]
+    _same_sizes[s, given, 'binary_cross_entropy']
+    _probabilities[x, 'binary_cross_entropy: x']
+    _probabilities[t, 'binary_cross_entropy: the target']
+    return ((t - 1.0) .* _ln1m_floor[x] - t .* _ln_floor[x]) .* w
 
 --- binary_cross_entropy_with_logits: the binary cross-entropy of
 --- sigmoid(x), (1 − t) · x − ln(sigmoid(x)), the positives weighted by
 --- pos_weight and every term by weight
 fn binary_cross_entropy_with_logits_each[x, target, weight = 1.0, pos_weight = 1.0]
-    lw = (pos_weight - 1.0) .* target + 1.0
-    return ((1.0 - target) .* x - lw .* logsigmoid[x]) .* weight
+    zero = target * 0.0
+    return shapes.laid[_bce_logits[math.flatten[x], math.flatten[target], math.flatten[zero + weight], math.flatten[zero + pos_weight], x.shape, target.shape], x.shape]
 
 fn binary_cross_entropy_with_logits[x, target, weight = 1.0, reduction = 'mean', pos_weight = 1.0]
-    return _reduce[math.flatten[binary_cross_entropy_with_logits_each[x, target, weight, pos_weight]], reduction, 'binary_cross_entropy_with_logits']
+    zero = target * 0.0
+    return _reduce[_bce_logits[math.flatten[x], math.flatten[target], math.flatten[zero + weight], math.flatten[zero + pos_weight], x.shape, target.shape], reduction, 'binary_cross_entropy_with_logits']
 
---- scores `[N, C]` of a batch, or `[C]` of one item as a batch of one
-fn _rows[x]
-    s = x.shape
+fn _bce_logits[x, t, w, pw, s, given]
+    _same_sizes[s, given, 'binary_cross_entropy_with_logits']
+    lw = (pw - 1.0) .* t + 1.0
+    return ((1.0 - t) .* x - lw .* logsigmoid[x]) .* w
+
+--- scores, flat, laid `[N, C]` by their sizes: a batch's, or one item's
+--- `[C]` as a batch of one
+fn _rows[flat, s]
     if len[s] eq 1
-        return reshape[x, 1, s[0]]
+        return reshape[flat, 1, s[0]]
     if len[s] ne 2
         halt['scores are [classes] or [batch, classes], got `len[s]` axes']
-    return reshape[x, s[0], s[1]]
+    return reshape[flat, s[0], s[1]]
 
 --- each row's number at its target class
-fn _picked[m, target]
+fn _picked[m, t]
     n = m.shape[0]
     c = m.shape[1]
-    return m[tensor[range[n]] * float[c] + math.flatten[target]]
+    return m[tensor[range[n]] * float[c] + t]
 
---- the classes as whole numbers from 0 to c − 1, one per row, or stop
-fn _classes[target, n, c, ignore_index]
-    t = math.flatten[target]
+--- the rows' classes `t`, whole numbers from 0 to c − 1, one for each of n,
+--- or stop
+fn _classes[t, n, c]
     if len[t] ne n
         halt['one target per row of scores (`n`), got `len[t]`']
-    kept = where[t eq ignore_index, _zeros_like[t], t]
-    if len[t] gt 0
-        if min[kept] lt 0.0 or max[kept] gte float[c] or max[abs[kept - round[kept]]] gt 0.0
+    if n gt 0
+        if not (min[t] gte 0.0 and max[t] lt float[c] and max[abs[t - round[t]]] eq 0.0)
             halt['a target is a class of `c`, a whole number from 0 to `c - 1`']
-    return kept
+    return t
+
+--- the rows' classes where some may be ignored: class 0 stands for those
+fn _classes_or_ignored[t, n, c, ignore_index]
+    return _classes[where[t eq ignore_index, math.zeros[len[t]], t], n, c]
 
 --- nll_loss: −w[t] · x[t] of log-probabilities `[N, C]` at each row's
---- class t; a row whose target is ignore_index adds nothing
+--- class t (a number is one item's); a row whose target is ignore_index
+--- adds nothing, whatever it holds
 fn nll_loss_each[x, target, weight = 1.0, ignore_index = -100]
-    m = _rows[x]
-    n = m.shape[0]
-    c = m.shape[1]
-    t = _classes[target, n, c, ignore_index]
-    counted = _counted[target, n, ignore_index]
-    w = (math.zeros[c] + weight)[t] .* counted
-    return -_picked[m, t] .* w
-
---- 1 for each row whose target is a class, 0 where it is ignore_index
-fn _counted[target, n, ignore_index]
-    t = math.flatten[target]
-    return where[t eq ignore_index, math.zeros[n], math.ones[n]]
-
---- the weight of each row's class, 0 where the row is ignored
-fn _row_weights[target, n, c, weight, ignore_index]
-    t = _classes[target, n, c, ignore_index]
-    counted = _counted[target, n, ignore_index]
-    return (math.zeros[c] + weight)[t] .* counted
+    return _nll[_rows[math.flatten[x], x.shape], math.flatten[math.zeros[1] + target], weight, ignore_index]
 
 fn nll_loss[x, target, weight = 1.0, ignore_index = -100, reduction = 'mean']
-    terms = nll_loss_each[x, target, weight, ignore_index]
-    if reduction eq 'mean'
-        m = _rows[x]
-        return sum[terms] / sum[_row_weights[target, m.shape[0], m.shape[1], weight, ignore_index]]
-    return _reduce[math.flatten[terms], reduction, 'nll_loss']
+    m = _rows[math.flatten[x], x.shape]
+    t = math.flatten[math.zeros[1] + target]
+    return _reduce_rows[_nll[m, t, weight, ignore_index], t, m.shape[1], weight, ignore_index, reduction, 'nll_loss']
 
---- cross_entropy: the negative log-softmax of each row's scores at its
---- class, or against a row of probabilities when the target is shaped as
---- the scores; label_smoothing mixes in the uniform distribution, as
---- PyTorch's
-fn cross_entropy_each[x, target, weight = 1.0, ignore_index = -100, label_smoothing = 0.0]
-    m = _rows[x]
+fn _nll[m, t, weight, ignore_index]
     n = m.shape[0]
     c = m.shape[1]
-    logp = log_softmax[m, 1]
-    w = math.zeros[c] + weight
-    if target.shape eq x.shape
-        p = _rows[target]
-        if label_smoothing gt 0.0
-            p = p * (1.0 - label_smoothing) + label_smoothing / float[c]
-        return -sum[logp .* p .* reshape[w, 1, c], 1]
-    nll = nll_loss_each[logp, target, weight, ignore_index]
-    if label_smoothing eq 0.0
-        return nll
-    counted = _counted[target, n, ignore_index]
-    smooth = -sum[logp .* reshape[w, 1, c], 1] .* counted
-    return nll * (1.0 - label_smoothing) + smooth * (label_smoothing / float[c])
+    at = _classes_or_ignored[t, n, c, ignore_index]
+    terms = -_picked[m, at] .* (math.zeros[c] + weight)[at]
+    return where[t eq ignore_index, math.zeros[n], terms]
+
+--- the rows' terms reduced, a mean over the weights of the rows' classes.
+--- Where every row is ignored the mean is 0 / 0, NaN as PyTorch's, and as
+--- there it passes no gradient on, so a batch of padding alone leaves the
+--- parameters as they are
+fn _reduce_rows[terms, t, c, weight, ignore_index, reduction, name]
+    if reduction ne 'mean'
+        return _reduce[terms, reduction, name]
+    n = len[t]
+    ignored = t eq ignore_index
+    if sum[where[ignored, math.zeros[n], math.ones[n]]] eq 0.0
+        return sum[terms] * 0.0 + nan
+    w = (math.zeros[c] + weight)[_classes_or_ignored[t, n, c, ignore_index]]
+    return sum[terms] / sum[where[ignored, math.zeros[n], w]]
+
+--- cross_entropy: the negative log-softmax of each row's scores at its
+--- class (a number is one item's), or against a row of probabilities when
+--- the target is shaped as the scores; label_smoothing mixes in the uniform
+--- distribution, as PyTorch's
+fn cross_entropy_each[x, target, weight = 1.0, ignore_index = -100, label_smoothing = 0.0]
+    _smoothing[label_smoothing]
+    logp = log_softmax[_rows[math.flatten[x], x.shape], 1]
+    given = math.zeros[1] + target
+    t = math.flatten[given]
+    if given.shape eq x.shape
+        return _ce_of_probabilities[logp, _rows[t, given.shape], weight, label_smoothing]
+    return _ce_of_classes[logp, t, weight, ignore_index, label_smoothing]
 
 fn cross_entropy[x, target, weight = 1.0, ignore_index = -100, reduction = 'mean', label_smoothing = 0.0]
     if reduction ne 'mean' and reduction ne 'sum'
         halt['cross_entropy: reduction is mean or sum (cross_entropy_each answers each term), got `reduction`']
-    m = _rows[x]
-    n = m.shape[0]
-    c = m.shape[1]
-    logp = log_softmax[m, 1]
-    w = math.zeros[c] + weight
-    if target.shape eq x.shape
-        p = _rows[target]
-        if label_smoothing gt 0.0
-            p = p * (1.0 - label_smoothing) + label_smoothing / float[c]
-        total = -sum[logp .* p .* reshape[w, 1, c]]
-        if reduction eq 'mean'
-            return total / float[n]
-        return total
-    nll = nll_loss[logp, target, weight, ignore_index, reduction]
-    if label_smoothing eq 0.0
+    _smoothing[label_smoothing]
+    logp = log_softmax[_rows[math.flatten[x], x.shape], 1]
+    given = math.zeros[1] + target
+    t = math.flatten[given]
+    if given.shape eq x.shape
+        return _reduce[_ce_of_probabilities[logp, _rows[t, given.shape], weight, label_smoothing], reduction, 'cross_entropy']
+    return _reduce_rows[_ce_of_classes[logp, t, weight, ignore_index, label_smoothing], t, logp.shape[1], weight, ignore_index, reduction, 'cross_entropy']
+
+fn _smoothing[share]
+    if not (share gte 0.0 and share lte 1.0)
+        halt['cross_entropy: label_smoothing is a share from 0 to 1, got `share`']
+
+fn _ce_of_probabilities[logp, p, weight, share]
+    c = logp.shape[1]
+    q = p
+    if share gt 0.0
+        q = p * (1.0 - share) + share / float[c]
+    return -sum[logp .* q .* reshape[math.zeros[c] + weight, 1, c], 1]
+
+fn _ce_of_classes[logp, t, weight, ignore_index, share]
+    nll = _nll[logp, t, weight, ignore_index]
+    if share eq 0.0
         return nll
-    counted = _counted[target, n, ignore_index]
-    smooth = sum[-sum[logp .* reshape[w, 1, c], 1] .* counted]
-    if reduction eq 'mean'
-        smooth = smooth / sum[_row_weights[target, n, c, weight, ignore_index]]
-    return nll * (1.0 - label_smoothing) + smooth * (label_smoothing / float[c])
+    c = logp.shape[1]
+    even = -sum[logp .* reshape[math.zeros[c] + weight, 1, c], 1]
+    return nll * (1.0 - share) + where[t eq ignore_index, math.zeros[len[t]], even] * (share / float[c])
 
 --- x · ln(y), 0 where x is 0
 fn _xlogy[x, y]
@@ -713,11 +777,13 @@ fn poisson_nll_loss[x, target, log_input = true, complete = false, eps = 0.00000
     return _reduce[math.flatten[poisson_nll_loss_each[x, target, log_input, complete, eps]], reduction, 'poisson_nll_loss']
 
 --- gaussian_nll_loss: 0.5 · (ln v + (x − target)² / v) of predicted
---- means and variances v, each variance held no lower than eps
+--- means and variances v: one for each number of x, one for each row of
+--- its last axis (`[N]` or `[N, 1]` for x `[N, D]`), or one for all. Each is
+--- held no lower than eps
 fn gaussian_nll_loss_each[x, target, var, complete = false, eps = 0.000001]
-    if min[var] lt 0.0
-        halt['gaussian_nll_loss: a variance is negative']
-    v = where[var gt eps, var, _zeros_like[var] + eps]
+    given = math.zeros[1] + var
+    s = x.shape
+    v = shapes.laid[_no_lower[_variances[math.flatten[given], given.shape, s], eps], s]
     d = x - target
     terms = (ln[v] + d .* d ./ v) * 0.5
     if complete
@@ -727,16 +793,44 @@ fn gaussian_nll_loss_each[x, target, var, complete = false, eps = 0.000001]
 fn gaussian_nll_loss[x, target, var, complete = false, eps = 0.000001, reduction = 'mean']
     return _reduce[math.flatten[gaussian_nll_loss_each[x, target, var, complete, eps]], reduction, 'gaussian_nll_loss']
 
+--- the variances of x's numbers, whose sizes are `s`, flat
+fn _variances[v, given, s]
+    if len[v] gt 0
+        if min[v] lt 0.0
+            halt['gaussian_nll_loss: a variance is negative']
+    if given eq s
+        return v
+    n = shapes.product[s]
+    if len[v] eq 1
+        return v + math.zeros[n]
+    rows = slice[s, 0, len[s] - 1]
+    if not (given eq rows or given eq push[rows, 1])
+        halt['gaussian_nll_loss: x is `str[s]` and the variances `str[given]`: one for each number of x, one for each row, or one for all']
+    return math.flatten[reshape[v, len[v], 1] + math.zeros[len[v], n / len[v]]]
+
+--- numbers held no lower than eps, their gradient passed on as if they were
+--- not held, as PyTorch's: a variance that falls below eps can grow again
+fn _no_lower[v, eps]
+    low = where[v gt eps, math.zeros[len[v]], v]
+    return where[v gt eps, v, low - _still[low] + eps]
+
 --- margin_ranking_loss: max(0, −y · (x1 − x2) + margin), y 1 or −1
 fn margin_ranking_loss_each[x1, x2, y, margin = 0.0]
-    return relu[-y .* (x1 - x2) + margin]
+    if len[x1.shape] ne len[x2.shape]
+        halt['margin_ranking_loss: x1 is `str[x1.shape]` and x2 `str[x2.shape]`: as many axes in each']
+    z = -y .* (x1 - x2) + margin
+    return shapes.laid[_no_less[math.flatten[z]], z.shape]
 
 fn margin_ranking_loss[x1, x2, y, margin = 0.0, reduction = 'mean']
     return _reduce[math.flatten[margin_ranking_loss_each[x1, x2, y, margin]], reduction, 'margin_ranking_loss']
 
 --- hinge_embedding_loss: x where y is 1, max(0, margin − x) where it is −1
 fn hinge_embedding_loss_each[x, y, margin = 1.0]
-    return where[y ne 1.0, relu[margin - x], _zeros_like[x]] + where[y ne -1.0, x, _zeros_like[x]]
+    s = (x + y).shape
+    fx = math.flatten[x + shapes.laid[math.zeros[len[math.flatten[y]]], y.shape]]
+    fy = math.flatten[y + shapes.laid[math.zeros[len[math.flatten[x]]], x.shape]]
+    zero = math.zeros[len[fx]]
+    return shapes.laid[where[fy ne 1.0, _no_less[margin - fx], zero] + where[fy ne -1.0, fx, zero], s]
 
 fn hinge_embedding_loss[x, y, margin = 1.0, reduction = 'mean']
     return _reduce[math.flatten[hinge_embedding_loss_each[x, y, margin]], reduction, 'hinge_embedding_loss']
@@ -748,53 +842,68 @@ fn soft_margin_loss_each[x, y]
 fn soft_margin_loss[x, y, reduction = 'mean']
     return _reduce[math.flatten[soft_margin_loss_each[x, y]], reduction, 'soft_margin_loss']
 
---- multilabel_soft_margin_loss: the mean over the classes of
+--- multilabel_soft_margin_loss: the mean over the classes, x's last axis, of
 --- −(y · ln sigmoid(x) + (1 − y) · ln sigmoid(−x)), one term per row
 fn multilabel_soft_margin_loss_each[x, y, weight = 1.0]
-    m = _rows[x]
-    t = _rows[y]
+    m = _items[math.flatten[x], x.shape]
+    t = _items[math.flatten[y], y.shape]
     c = m.shape[1]
     terms = -(t .* logsigmoid[m] + (1.0 - t) .* logsigmoid[-m]) .* reshape[math.zeros[c] + weight, 1, c]
-    return sum[terms, 1] / float[c]
+    return _per_item[sum[terms, 1] / float[c], x.shape]
 
 fn multilabel_soft_margin_loss[x, y, weight = 1.0, reduction = 'mean']
     return _reduce[math.flatten[multilabel_soft_margin_loss_each[x, y, weight]], reduction, 'multilabel_soft_margin_loss']
 
 --- cosine_embedding_loss: 1 − cos(x1, x2) where y is 1, max(0, cos − margin)
---- where it is −1, each row's cosine along axis 1
+--- where it is −1, each row's cosine along the last axis and a y for each
 fn cosine_embedding_loss_each[x1, x2, y, margin = 0.0]
     eps = 0.000000000001
     a = len[x1.shape] - 1
-    inner = sum[x1 .* x2, a]
-    mag = sqrt[(sum[x1 .* x1, a] + eps) .* (sum[x2 .* x2, a] + eps)]
+    inner = math.flatten[sum[x1 .* x2, a]]
+    mag = sqrt[(math.flatten[sum[x1 .* x1, a]] + eps) .* (math.flatten[sum[x2 .* x2, a]] + eps)]
     cosine = inner ./ mag
-    return where[y eq 1.0, 1.0 - cosine, _zeros_like[cosine]] + where[y eq -1.0, relu[cosine - margin], _zeros_like[cosine]]
+    t = math.flatten[math.zeros[1] + y]
+    if len[t] ne len[cosine]
+        halt['cosine_embedding_loss: a y for each of `len[cosine]` rows, got `len[t]`']
+    zero = math.zeros[len[t]]
+    return where[t eq 1.0, 1.0 - cosine, zero] + where[t eq -1.0, _no_less[cosine - margin], zero]
 
 fn cosine_embedding_loss[x1, x2, y, margin = 0.0, reduction = 'mean']
-    return _reduce[math.flatten[cosine_embedding_loss_each[x1, x2, y, margin]], reduction, 'cosine_embedding_loss']
+    return _reduce[cosine_embedding_loss_each[x1, x2, y, margin], reduction, 'cosine_embedding_loss']
 
 --- triplet_margin_loss: max(d(anchor, positive) − d(anchor, negative) +
 --- margin, 0), d the pairwise distance; swap takes the nearer of the two
 --- distances to the negative
 fn triplet_margin_loss_each[anchor, positive, negative, margin = 1.0, p = 2.0, eps = 0.000001, swap = false]
-    near = pairwise_distance[anchor, positive, p, eps]
-    far = pairwise_distance[anchor, negative, p, eps]
+    if margin lte 0.0
+        halt['triplet_margin_loss: margin is `margin`, not above 0']
+    s = anchor.shape
+    if len[positive.shape] ne len[s] or len[negative.shape] ne len[s]
+        halt['triplet_margin_loss: the anchor is `str[s]`, the positive `str[positive.shape]` and the negative `str[negative.shape]`: as many axes in each']
+    a = _items[math.flatten[anchor], s]
+    b = _items[math.flatten[positive], positive.shape]
+    c = _items[math.flatten[negative], negative.shape]
+    near = pairwise_distance[a, b, p, eps]
+    far = pairwise_distance[a, c, p, eps]
     if swap
-        other = pairwise_distance[positive, negative, p, eps]
+        other = pairwise_distance[b, c, p, eps]
         nearer = other - far
         far = where[nearer lt 0.0, other, far]
-    return relu[margin + near - far]
+    return _per_item[_no_less[margin + near - far], s]
 
 fn triplet_margin_loss[anchor, positive, negative, margin = 1.0, p = 2.0, eps = 0.000001, swap = false, reduction = 'mean']
     return _reduce[math.flatten[triplet_margin_loss_each[anchor, positive, negative, margin, p, eps, swap]], reduction, 'triplet_margin_loss']
 
 --- multi_margin_loss: the sum over the classes i other than y of
---- max(0, margin − x[y] + x[i])^p, weighted by w[y], over the classes
+--- max(0, margin − x[y] + x[i])^p, p 1 or 2, weighted by w[y], over the
+--- classes (y a number for one item)
 fn multi_margin_loss_each[x, y, p = 1, margin = 1.0, weight = 1.0]
-    m = _rows[x]
+    if p ne 1 and p ne 2
+        halt['multi_margin_loss: p is 1 or 2, got `p`']
+    m = _rows[math.flatten[x], x.shape]
     n = m.shape[0]
     c = m.shape[1]
-    t = _classes[y, n, c, -100]
+    t = _classes[math.flatten[math.zeros[1] + y], n, c]
     own = reshape[_picked[m, t], n, 1]
     gap = relu[m - own + margin]
     if p eq 2

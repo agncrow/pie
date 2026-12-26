@@ -1,0 +1,145 @@
+--- nn.functional's losses at their edges held to PyTorch in float64
+--- (reference/losses_reference.py, torch 2.8): what held.co's cases leave
+--- out. Each case of reference/expected/loss_cases.csv is a loss of fixed
+--- inputs (reference/data/loss_inputs.csv); its row is the numbers of the
+--- value, then the gradient of the sum of the value times fixed weights
+--- with respect to its first inputs, as many as the case says. Every number
+--- agrees to 1e-12, relative above 1 and absolute below, and a NaN agrees
+--- with a NaN alone. Each loss of reference/expected/loss_models.csv is
+--- taken of a model's own answer, whose axes a program knows only as it
+--- runs, in a program of its own: a second call of the loss would state
+--- them for it. Each call of reference/expected/loss_refusals.csv is one
+--- PyTorch refuses, and pie stops on it with the words the case holds.
+use math, frame
+use functional as F
+use shapes, held_rows
+
+--- the sizes of a case's inputs, up to four
+struct Dims [x1, x2, x3, x4]
+
+--- a case's value, its numbers flat; the inputs come flat and are laid in
+--- their sizes here
+fn applied[name, d, x1, x2, x3, x4]
+    a = shapes.laid[x1, d.x1]
+    b = shapes.laid[x2, d.x2]
+    c = shapes.laid[x3, d.x3]
+    if name eq 'ce_none_counted' or name eq 'ce_ignored_hollow'
+        return tensor[[F.cross_entropy[a, b]]]
+    if name eq 'ce_none_counted_smoothed' or name eq 'ce_two_counted_smoothed'
+        return tensor[[F.cross_entropy[a, b, c, label_smoothing = 0.1]]]
+    if name eq 'nll_none_counted' or name eq 'nll_ignored_hollow'
+        return tensor[[F.nll_loss[a, b]]]
+    if name eq 'ce_one_item'
+        return tensor[[F.cross_entropy[a, 2]]]
+    if name eq 'ce_one_item_smoothed'
+        return tensor[[F.cross_entropy[a, [2.0], b, label_smoothing = 0.1]]]
+    if name eq 'nll_one_item'
+        return tensor[[F.nll_loss[a, 2]]]
+    if name eq 'multi_margin_one_item'
+        return tensor[[F.multi_margin_loss[a, 2]]]
+    if name eq 'margin_ranking_met'
+        return math.flatten[F.margin_ranking_loss_each[a, b, c]]
+    if name eq 'hinge_embedding_met'
+        return math.flatten[F.hinge_embedding_loss_each[a, b]]
+    if name eq 'cosine_embedding_met'
+        return math.flatten[F.cosine_embedding_loss_each[a, b, c]]
+    if name eq 'triplet_met'
+        return math.flatten[F.triplet_margin_loss_each[a, b, b, eps = 0.0]]
+    if name in ['gaussian_of_rows', 'gaussian_of_rows_kept', 'gaussian_below_eps']
+        return math.flatten[F.gaussian_nll_loss_each[a, b, c]]
+    if name eq 'gaussian_of_rows_square'
+        return tensor[[F.gaussian_nll_loss[a, b, c]]]
+    if name eq 'gaussian_of_one'
+        return tensor[[F.gaussian_nll_loss[a, b, 0.5, complete = true]]]
+    if name eq 'multilabel_of_three_axes'
+        return math.flatten[F.multilabel_soft_margin_loss_each[a, b, c]]
+    if name eq 'triplet_of_vectors'
+        return tensor[[F.triplet_margin_loss[a, b, c]]]
+    if name eq 'cosine_embedding_of_vectors'
+        return tensor[[F.cosine_embedding_loss[a, b, -1.0, -0.9]]]
+    nothing = shapes.laid[math.zeros[0], [0, 3]]
+    if name eq 'bce_of_nothing'
+        return tensor[[F.binary_cross_entropy[nothing, nothing]]]
+    if name eq 'gaussian_of_nothing'
+        return tensor[[F.gaussian_nll_loss[nothing, nothing, nothing]]]
+    halt['no case `name`']
+
+--- a case's value summed with the weights, which grad differentiates
+fn probe[name, d, x1, x2, x3, x4, c]
+    return sum[applied[name, d, x1, x2, x3, x4] .* c]
+
+--- a case's row: its value, then the gradient of its first `wrt` inputs
+fn row_of[name, listed, wrt, given]
+    ins = held_rows.named_inputs[listed, given]
+    d = Dims[ins[0].dims, ins[1].dims, ins[2].dims, ins[3].dims]
+    row = applied[name, d, ins[0].values, ins[1].values, ins[2].values, ins[3].values]
+    if wrt eq 0
+        return row
+    gs = grad[probe][name, d, ins[0].values, ins[1].values, ins[2].values, ins[3].values, held_rows.weights_for[len[row]]]
+    for i in range[wrt]
+        row = concat[row, math.flatten[gs[i]]]
+    return row
+
+--- the cases whose rows are not the reference's, each with its distance
+fn disagreements[]
+    given = held_rows.inputs['loss_inputs']
+    cases = frame.load['packages/nn/reference/expected/loss_cases.csv']
+    out = []
+    for i in range[len[cases]]
+        name = str[cases.case[i]]
+        gap = held_rows.apart[row_of[name, str[cases.inputs[i]], int[cases.wrt[i]], given], math.tensor[held_rows.numbers[str[cases.row[i]]]]]
+        if gap gt float[cases.within[i]]
+            out = push[out, '`name` `gap`']
+    return out
+
+--- a program that takes one loss of a model's own answer and says it,
+--- then its gradient with respect to the model's parameters; its numbers
+--- are losses_reference.py's
+fn of_a_model[call]
+    return join[['use math', 'use nn', 'use nn.functional as F', '',
+        'fn loss[model, theta, x, other, shares, signs, kinds]',
+        '    out = nn.forward[model, theta, x]',
+        '    again = nn.forward[model, theta, other]',
+        '    return `call`', '',
+        'model = nn.linear[4, 3]',
+        'eighths = for k in range[15]',
+        '    float[(k * 7) % 11 - 5] / 4.0 + 0.125',
+        'theta = tensor[eighths]',
+        'x = [[0.5, -1.0, 2.0, 0.25], [1.5, 0.75, -0.5, 1.0]]',
+        'other = [[1.0, 0.5, -0.5, 0.25], [0.0, -0.75, 1.5, 1.0]]',
+        'shares = [[0.2, 0.7, 0.1], [0.5, 0.25, 0.25]]',
+        'signs = [[1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]]',
+        'kinds = [2.0, 0.0]',
+        'gs = grad[loss][model, theta, x, other, shares, signs, kinds]',
+        'log[concat[[loss[model, theta, x, other, shares, signs, kinds]], gs[0]]]', ''], '\n']
+
+--- the losses that do not take a model's answer, or answer other numbers
+--- than PyTorch's
+fn unfit_for_a_model[]
+    cases = frame.load['packages/nn/reference/expected/loss_models.csv']
+    names = []
+    programs = []
+    for i in range[len[cases]]
+        names = push[names, str[cases.case[i]]]
+        programs = push[programs, of_a_model[str[cases.call[i]]]]
+    said = held_rows.said_by[names, programs, 'loss_models']
+    out = []
+    for i in range[len[names]]
+        if not ('status 0' in said[i])
+            out = push[out, '`names[i]`: `trim[said[i]]`']
+        else
+            row = split[said[i], '\n'][0]
+            got = held_rows.numbers[replace[slice[row, 1, len[row] - 1], ',', '']]
+            gap = held_rows.apart[math.tensor[got], math.tensor[held_rows.numbers[str[cases.row[i]]]]]
+            if gap gt 0.000000000001
+                out = push[out, '`names[i]` `gap`']
+    return out
+
+test the_edges_agree_with_pytorch[]
+    disagreements[] eq []
+
+test a_loss_takes_a_models_answer[]
+    unfit_for_a_model[] eq []
+
+test what_pytorch_refuses_stops[]
+    held_rows.unrefused['loss_refusals'] eq []
