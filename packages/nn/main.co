@@ -759,12 +759,43 @@ fn _noise_for[layer, dims, other, noise]
         return m.zeros[0]
     return functional.noise_of[noise, need, 'a `layer.form` in training']
 
+--- why a layer does not run on an input of sizes `dims`, where PyTorch's
+--- module refuses it, or nothing where it runs. A layer's input reaches it
+--- as flat numbers, which rows of any width that divides them would lay, so
+--- a width, a shape or a number of channels that is not the layer's own is
+--- told here, from the sizes
+fn _unfit[layer, dims]
+    f = layer.form
+    k = len[dims]
+    shown = str[dims]
+    if f eq 'linear' and (k eq 0 or dims[k - 1] ne layer.ints[0])
+        return 'linear: input.size(-1) must be equal to in_features. Expected `layer.ints[0]`, got `shown`'
+    if f eq 'layer_norm' or f eq 'rms_norm'
+        axes = len[layer.ints]
+        if k lt axes or not (slice[dims, k - axes, k] eq layer.ints)
+            return '`f`: given normalized_shape `str[layer.ints]`, the input ends in those axes, and this one is `shown`'
+    if k lt 2
+        return ''
+    --- (PyTorch reads the number of channels a norm was made with only
+    --- where it holds something for each: a weight, a running mean)
+    channels = dims[1]
+    if f eq 'batch_norm' and (layer.flags[0] or layer.flags[1]) and channels ne layer.ints[0]
+        return 'batch_norm: expected input with `layer.ints[0]` channels, but got `channels` channels instead'
+    if f eq 'group_norm' and layer.flags[0] and channels ne layer.ints[1]
+        return 'group_norm: expected input with `layer.ints[1]` channels, but got `channels` channels instead'
+    if f eq 'instance_norm' and layer.flags[0] and channels ne layer.ints[0]
+        return 'instance_norm: expected input with `layer.ints[0]` channels, but got `channels` channels instead'
+    return ''
+
 --- a layer run on the flat numbers `v` of a tensor of sizes `dims`, reading
 --- its dropouts' draws from `noise` (exactly as many as `_sites` counts):
 --- its answer's numbers, flat (their sizes are `_after`'s)
 fn _run[layer, theta, v, dims, noise]
     f = layer.form
     at = layer.at
+    why = _unfit[layer, dims]
+    if why ne ''
+        halt[why]
     if f eq 'sequential'
         h = v
         d = dims
@@ -2298,3 +2329,28 @@ fn running_mean[layer]
 fn running_var[layer]
     c = layer.ints[0]
     return slice[layer.held, c, 2 * c]
+
+--- an input of other sizes than the layer's own is refused where PyTorch
+--- 2.8's module refuses it, and runs where it runs: a linear layer of 4
+--- features on `[2, 2, 8]` (mat1 and mat2 shapes cannot be multiplied), a
+--- layer norm over 4 on `[2, 8]` (Given normalized_shape=[4], expected
+--- input with shape [*, 4]) — each of which divides, and was answered in
+--- rows of 4 — and a norm's channels, read only where it holds a number
+--- for each
+test a_layer_refuses_an_input_of_other_sizes[]
+    _unfit[linear[4, 3], [2, 2, 8]] eq 'linear: input.size(-1) must be equal to in_features. Expected 4, got [2, 2, 8]'
+    _unfit[linear[4, 3], [2, 2, 4]] eq ''
+    _unfit[linear[4, 3], [4]] eq ''
+    _unfit[layer_norm[[4]], [2, 8]] eq 'layer_norm: given normalized_shape [4], the input ends in those axes, and this one is [2, 8]'
+    _unfit[layer_norm[[3, 4]], [2, 4, 3]] ne ''
+    _unfit[layer_norm[[3, 4]], [12]] ne ''
+    _unfit[layer_norm[[3, 4], affine = false], [2, 3, 4]] eq ''
+    _unfit[rms_norm[[4]], [2, 8]] ne ''
+    _unfit[batch_norm[3], [4, 5]] eq 'batch_norm: expected input with 3 channels, but got 5 channels instead'
+    _unfit[batch_norm[3, affine = false], [4, 5]] ne ''
+    _unfit[eval[batch_norm[1]], [4, 3]] ne ''
+    _unfit[batch_norm[3, affine = false, track = false], [4, 5]] eq ''
+    _unfit[group_norm[1, 1], [2, 4, 3]] ne ''
+    _unfit[group_norm[2, 4, affine = false], [2, 6, 3]] eq ''
+    _unfit[instance_norm[1, affine = true], [2, 4, 3]] ne ''
+    _unfit[instance_norm[3], [2, 4, 3]] eq ''
