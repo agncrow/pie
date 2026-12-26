@@ -26,6 +26,7 @@ test the_fixed_values_are_pytorchs[]
     held.apart[init.erfinv[math.flatten[held.data['init_ys']]], held.expected['init_erfinv']] lt 0.00000000001
     math.flatten[init.constant[[2, 3], 0.25]] eq row[[0.25, 0.25, 0.25, 0.25, 0.25, 0.25]]
     init.zeros[[2, 2]].shape eq [2, 2]
+    init.ones[[2, 1]] eq [[1.0], [1.0]]
 
 --- the inverse error function's ends are the infinities and there is none
 --- past them, so a normal truncated where no float is left between its

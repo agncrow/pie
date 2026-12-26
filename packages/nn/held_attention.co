@@ -292,3 +292,7 @@ test a_dropout_in_training_reads_the_noise_drawn_for_it[]
     off.shape eq [5, 2]
     on.shape eq [5, 2]
     len[nn.dropout_noise[nn.eval[model], p.generator, x].values] eq 0
+    --- and turned back, the model trains again: it reads its draws
+    back = nn.train[nn.eval[model]]
+    len[nn.dropout_noise[back, p.generator, x].values] eq 25
+    nn.forward[back, p.values, x, noise = noise.values] eq on

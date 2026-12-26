@@ -115,3 +115,6 @@ test a_model_with_dropout_trains_and_draws_as_nanogpts_does[]
     slice[ints_of[made.idx], 8, 18] eq ints_of[expected['dropout_generated']]
     b = train.in_order[ids[], 0, 16]
     abs[train.batch_loss[model.eval[net], fitted.opt.theta, b] - expected['dropout_after'][0][0]] lt 0.000000001
+    --- turned back to training, the model draws its dropouts again
+    again = model.generate[model.train[model.eval[net]], fitted.opt.theta, start, 10, rng.manual_seed[9]]
+    slice[ints_of[again.idx], 8, 18] eq ints_of[expected['dropout_generated']]
