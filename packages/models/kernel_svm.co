@@ -2,9 +2,12 @@
 --- separated in the space the kernel implies, which is a curved boundary
 --- in the features' own — `width` sets how local the kernel is, `c` how
 --- much a sample on the wrong side costs. The dual is solved by projected
---- gradient ascent on the samples' weights, the bias folded into the
---- kernel (one more constant feature). `x` holds a row of features per
---- sample, `y` a class for each, −1 or 1.
+--- gradient ascent on the samples' weights, `steps` of them at `rate`,
+--- the bias folded into the kernel (one more constant feature, so it is
+--- penalised with the rest). A `rate` of 1 over the number of rows, or
+--- less, climbs at every step; one much larger can swing past the answer
+--- and never settle. `x` holds a row of features per sample, `y` a class
+--- for each, −1 or 1: other classes are refused.
 use math
 
 struct KernelSvm [x, y, alpha, width]
@@ -15,10 +18,16 @@ fn kernel[a, b, width]
     return exp[0.0 - width * sum[d .* d]] + 1.0
 
 fn fit[x, y, width, c, steps, rate]
+    if not (width gte 0.0 and c gt 0.0)
+        return error['kernel_svm: width is 0 or more and c above 0, got `width` and `c`', 'kernel_svm']
     n = len[y]
+    if len[x] ne n
+        return error['kernel_svm: a class for each row, got `len[x]` rows and `n` classes', 'kernel_svm']
+    ys = tensor[y]
+    if sum[abs[ys .* ys - 1.0]] ne 0.0
+        return error['kernel_svm: a class is -1 or 1', 'kernel_svm']
     xs = for r in x
         tensor[r]
-    ys = tensor[y]
     rows = for i in range[n]
         kernel_row[xs, ys, i, width]
     q = stack[rows]
@@ -34,7 +43,8 @@ fn kernel_row[xs, ys, i, width]
         ys[i] * ys[j] * kernel[xs[i], xs[j], width]
     return tensor[out]
 
---- the signed distance to the boundary, in the kernel's space
+--- the decision value: 0 on the boundary, 1 and −1 at the two edges of the
+--- margin, and more of either further in
 fn score[m, r]
     total = 0.0
     for i in range[len[m.alpha]]
@@ -58,3 +68,14 @@ test separates_a_ring[]
     m = fit[x, y, 0.5, 10.0, 500, 0.05]
     assert[classify[m, x] eq [-1, -1, -1, -1, 1, 1, 1, 1]]
     assert[classify[m, [[0.05, 0.05], [1.9, 2.1]]] eq [-1, 1]]
+
+--- classes of 0 and 1 had put every sample on one side, and a cost or a
+--- width below 0 had answered each class for the other
+test refuses_what_it_cannot_fit[]
+    x = [[0.0], [1.0], [2.0], [3.0], [4.0], [5.0]]
+    y = [-1, -1, -1, 1, 1, 1]
+    assert[classify[fit[x, y, 0.5, 10.0, 500, 0.05], x] eq y]
+    assert[not fit[x, [0, 0, 0, 1, 1, 1], 0.5, 10.0, 10, 0.05].ok]
+    assert[not fit[x, [1], 0.5, 10.0, 10, 0.05].ok]
+    assert[not fit[x, y, 0.5, -1.0, 10, 0.05].ok and not fit[x, y, 0.5, 0.0, 10, 0.05].ok]
+    assert[not fit[x, y, -0.5, 10.0, 10, 0.05].ok and not fit[x, y, nan, 10.0, 10, 0.05].ok]

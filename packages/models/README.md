@@ -48,7 +48,7 @@ holds a target (or a class) for each.
 | `prepare` | `divide[x, y, share, seed]` → `Split[x_train, y_train, x_test, y_test]`; `fit_scale[x]` → `Scale[means, spreads]`; `labels[names]` → `Labels[names]` | `scale[s, x]` — the rows standardised; `polynomial[x, degree]` — the rows with their products of features (classes as columns of ones and zeros are math's `onehot[y, classes]`); `code[l, name]`, `codes[l, names]` — names as ints |
 | `boost` | `fit[x, y, trees, depth, rate, min_leaf = 1]` → `Boost[base, rate, trees, losses, importances, ties]`, gradient-boosted regression trees; `fit_classes[x, y, trees, depth, rate, min_leaf = 1]` → `Classes[bases, rate, stages, losses, importances, ties, labels]`, `y` of int classes | `predict[m, x]` — a number per row; `probability[c, x]` — a probability per class per row, in the order of `c.labels`; `classify[c, x]` — the likeliest class per row |
 | `lasso` | `fit[x, y, penalty, ratio, steps]` → `Lasso[coef, intercept]`, `ratio` 1 the lasso, 0 ridge, between them the elastic net | `predict[m, x]` — a number per row |
-| `kernel_svm` | `fit[x, y, width, c, steps, rate]` → `KernelSvm[x, y, alpha, width]`, a radial kernel, `y` of −1s and 1s | `classify[m, x]` — −1 or 1 per row; `score[m, r]` — a sample's signed distance |
+| `kernel_svm` | `fit[x, y, width, c, steps, rate]` → `KernelSvm[x, y, alpha, width]`, a radial kernel, `y` of −1s and 1s | `classify[m, x]` — −1 or 1 per row; `score[m, r]` — a sample's decision value, 0 on the boundary and ±1 at the margin's edges |
 | `svr` | `fit[x, y, width, epsilon, penalty, steps, rate]` → `Svr[x, beta, width]`, by `grad` | `predict[m, x]` — a number per row |
 | `dbscan` | `fit[x, eps, min_points]` → `Dbscan[labels, clusters]`, −1 for noise | — |
 | `agglomerative` | `fit[x, k, linkage]` → `Merged[labels]`, linkage `'single'`, `'complete'` or `'average'` | — |
@@ -81,6 +81,10 @@ holds a target (or a class) for each.
   penalty.
 - `knn` keeps the data and does the work when asked: Euclidean distance,
   the smaller class on a tie.
+- `svm` adds a hundredth of the weights' squares to the mean hinge loss.
+  `kernel_svm` climbs the dual, the bias penalised with the rest: a `rate` of
+  1 over the number of rows, or less, climbs at every step, and one much
+  larger can swing past the answer and never settle.
 - `bayes` fits one normal per feature per class, a variance floored so a
   constant feature still has a density, and classes by log prior plus log
   densities.
