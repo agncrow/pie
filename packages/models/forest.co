@@ -1,6 +1,6 @@
 --- A random forest for classes: `trees` decision trees, each grown on a
---- bootstrap sample of the rows (drawn with replacement from `seed`, so a
---- fit is the same every run), answering the class most of them give. The
+--- bootstrap sample of the rows (drawn with replacement from `seed_n`, so
+--- a fit is the same every run), answering the class most of them give. The
 --- rows alone are drawn: each split looks at every feature, as
 --- scikit-learn's forest does with `max_features = None` (by default its
 --- splits look at the square root of them, drawn anew each time). `x`

@@ -4,7 +4,7 @@
 --- until every sample is alone or the tree as deep as an even one of
 --- its size. An ordinary sample takes many splits to isolate, an
 --- anomaly few, so a short path is the mark: a score near 1 is an
---- anomaly, one near 0.5 or below ordinary. The trees grow from `seed`,
+--- anomaly, one near 0.5 or below ordinary. The trees grow from `seed_n`,
 --- so a fit is the same every run. `x` holds a row of features per
 --- sample. The score is Liu, Ting and Zhou's, which scikit-learn's
 --- IsolationForest answers with its sign turned (`score_samples`).

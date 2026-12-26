@@ -43,7 +43,7 @@ holds a target (or a class) for each.
 | `knn` | `fit[x, y, k]` → `Knn[x, y, k]` | `classify[m, r]` — the class most of the k nearest have; `predict[m, r]` — their mean target |
 | `bayes` | `fit[x, y]` → `Bayes[classes, means, variances, priors]`, `y` of int classes | `classify[m, r]`, `probability[m, r]` — a probability per class, in the order of `m.classes` (sorted) |
 | `pca` | `fit[x, k]` → `Pca[means, components, explained]` | `transform[p, x]` — each row's coordinates along the components |
-| `forest` | `fit[x, y, trees, depth, seed]` → `Forest[trees]`, `y` of int classes | `classify[f, r]` — the class most trees give |
+| `forest` | `fit[x, y, trees, depth, seed_n]` → `Forest[trees]`, `y` of int classes | `classify[f, r]` — the class most trees give |
 | `metrics` | — | `accuracy`, `precision`, `recall`, `f1` (the class 1 against 0), `rmse`, `mae`, `r2`, each `[truth, guess]` |
 | `prepare` | `divide[x, y, share, seed_n]` → `Split[x_train, y_train, x_test, y_test]`; `fit_scale[x]` → `Scale[means, spreads]`; `labels[names]` → `Labels[names]` | `scale[s, x]` — the rows standardised; `polynomial[x, degree]` — the rows with their products of features (classes as columns of ones and zeros are math's `onehot[y, classes]`); `code[l, name]`, `codes[l, names]` — names as ints |
 | `boost` | `fit[x, y, trees, depth, rate, min_leaf = 1]` → `Boost[base, rate, trees, losses, importances, ties]`, gradient-boosted regression trees; `fit_classes[x, y, trees, depth, rate, min_leaf = 1]` → `Classes[bases, rate, stages, losses, importances, ties, labels]`, `y` of int classes | `predict[m, x]` — a number per row; `probability[c, x]` — a probability per class per row, in the order of `c.labels`; `classify[c, x]` — the likeliest class per row |
@@ -53,7 +53,7 @@ holds a target (or a class) for each.
 | `dbscan` | `fit[x, eps, min_points]` → `Dbscan[labels, clusters]`, −1 for noise | — |
 | `agglomerative` | `fit[x, k, linkage]` → `Merged[labels]`, linkage `'single'`, `'complete'` or `'average'` | — |
 | `mixture` | `fit[x, k, rounds]` → `Mixture[weights, means, variances]`, by expectation–maximisation | `probability[m, r]` — a probability per curve; `classify[m, r]` — the likeliest curve |
-| `isolation` | `fit[x, trees, sample, seed]` → `Isolation[trees, sample]` | `score[f, r]` — an anomaly score, 0 to 1; `anomalies[f, x, threshold]` — the rows scoring at least it |
+| `isolation` | `fit[x, trees, sample_n, seed_n]` → `Isolation[trees, sample]` | `score[f, r]` — an anomaly score, 0 to 1; `anomalies[f, x, threshold]` — the rows scoring at least it |
 | `crossval` | `crossval[x, y, folds, seed_n, fitter, scorer]` → `Folds[scores, mean]`; `search[x, y, folds, seed_n, candidates, fitter, scorer]` → `Search[best, score, scores]`, `score` the best candidate's mean score | `fitter` a function of (x, y) — or (x, y, candidate) — answering a model, `scorer` one of (model, x, y) answering a number (`fit_ridge`, `score_ridge` show the shape) |
 
 - `regression` solves the centred inputs by least squares, so the
@@ -101,7 +101,7 @@ holds a target (or a class) for each.
   `k` at most the fewer of the samples and the features; `explained` is each
   component's share of the variance. A component's sign is the
   decomposition's, and may be the opposite of scikit-learn's.
-- `forest` grows each tree on a bootstrap sample drawn from `seed`, each
+- `forest` grows each tree on a bootstrap sample drawn from `seed_n`, each
   split looking at every feature (scikit-learn's `max_features = None`),
   and answers the class most trees give, where scikit-learn averages the
   trees' shares of each class.
@@ -122,7 +122,7 @@ holds a target (or a class) for each.
   slant between features (scikit-learn's `covariance_type = 'diag'`, with
   its 1e-6 added to each variance); each begins as one of k-means' groups
   and is refitted for `rounds` rounds.
-- `isolation` grows each tree from `sample` rows drawn without
+- `isolation` grows each tree from `sample_n` rows drawn without
   replacement (every row where there are no more), cutting at random a
   feature drawn from those that vary, as Liu, Ting and Zhou's forest does;
   `score` is scikit-learn's `IsolationForest.score_samples` with its sign
