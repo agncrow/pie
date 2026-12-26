@@ -13,7 +13,8 @@ struct Tree [edges, weight]
 --- an edge by indices, for the sort
 struct Link [a, b, weight]
 
---- the shortest distance to every node from `start`, by the weights
+--- the shortest distance to every node from `start`, by the weights; a
+--- weight below zero (or NaN) on the way is an error of kind 'graph'
 fn dijkstra[g, start]
     n = len[g.names]
     dist = for i in range[n]
@@ -22,27 +23,28 @@ fn dijkstra[g, start]
         -1
     done = for i in range[n]
         false
-    dist[g.index[start]] = 0.0
-    --- (a node settled each round, in order, until none is left to reach)
-    settled = 0
-    while settled lt n
-        settled = settled + 1
-        best = -1
-        for i in range[n]
-            if not done[i] and dist[i] gte 0.0
-                if best lt 0
-                    best = i
-                else
-                    if dist[i] lt dist[best]
-                        best = i
-        if best lt 0
-            break
-        done[best] = true
-        for arc in g.arcs[best]
-            d = dist[best] + arc.weight
-            if dist[arc.to] lt 0.0 or d lt dist[arc.to]
-                dist[arc.to] = d
-                prev[arc.to] = best
+    s = g.index[start]
+    dist[s] = 0.0
+    --- (the nodes reached wait in a queue, the nearest first and of those as
+    --- near the first reached, so of paths as short as each other the one
+    --- networkx answers is kept; a node reached again by a shorter way
+    --- waits twice, and the second time it is done)
+    waiting = graph._queued[[], graph.Turn[0.0, 0, s]]
+    count = 1
+    while len[waiting] gt 0
+        i = waiting[0].node
+        waiting = graph._taken[waiting]
+        if not done[i]
+            done[i] = true
+            for arc in g.arcs[i]
+                if not (arc.weight gte 0.0)
+                    return error['graph: dijkstra takes weights of zero or more; from `g.names[i]` to `g.names[arc.to]` it is `arc.weight`', 'graph']
+                d = dist[i] + arc.weight
+                if dist[arc.to] lt 0.0 or d lt dist[arc.to]
+                    dist[arc.to] = d
+                    prev[arc.to] = i
+                    waiting = graph._queued[waiting, graph.Turn[d, count, arc.to]]
+                    count = count + 1
     return Reach[g.names, g.index, dist, prev]
 
 --- the distance a search found to a node; an error of kind 'graph' where
@@ -70,19 +72,28 @@ fn root_of[parent, i]
         i = parent[i]
     return i
 
---- Kruskal's minimum spanning tree (a forest where the graph is in
---- pieces): the lightest edges that join what is not yet joined
+--- Kruskal's minimum spanning tree of an undirected graph (a forest where
+--- it is in pieces): the lightest edges that join what is not yet joined.
+--- A directed graph, or a weight that is NaN, is an error of kind 'graph'
 fn spanning[g]
+    if g.directed
+        return error['graph: spanning takes an undirected graph', 'graph']
     n = len[g.names]
     links = []
     for i in range[n]
         for arc in g.arcs[i]
+            if arc.weight ne arc.weight
+                return error['graph: the edge between `g.names[i]` and `g.names[arc.to]` weighs NaN', 'graph']
             if i lt arc.to
                 links = push[links, Link[i, arc.to, arc.weight]]
     weights = for l in links
         l.weight
     order = argsort[weights]
     parent = range[n]
+    --- (the smaller piece goes under the larger, so no node is far from
+    --- its root)
+    size = for i in range[n]
+        1
     chosen = []
     total = 0.0
     for q in order
@@ -90,7 +101,10 @@ fn spanning[g]
         ra = root_of[parent, l.a]
         rb = root_of[parent, l.b]
         if ra ne rb
+            if size[rb] lt size[ra]
+                ra, rb = rb, ra
             parent[ra] = rb
+            size[rb] = size[rb] + size[ra]
             chosen = push[chosen, graph.Edge[g.names[l.a], g.names[l.b], l.weight]]
             total = total + l.weight
     return Tree[chosen, total]
@@ -102,12 +116,14 @@ fn longest[g]
     n = len[g.names]
     best = for i in range[n]
         0
+    most = 0
     for name in order
         i = g.index[name]
         for arc in g.arcs[i]
             if best[i] + 1 gt best[arc.to]
                 best[arc.to] = best[i] + 1
-    return max[best]
+                most = max[most, best[arc.to]]
+    return most
 
 --- the distances along weighted arcs, the path back, and a node apart
 test reaches_by_the_weights[]
@@ -135,3 +151,34 @@ test counts_the_longest_path[]
     assert[longest[dag] eq 3]
     cyc = graph.of_edges[[graph.Edge['a', 'b', 1.0], graph.Edge['b', 'a', 1.0]], true]
     assert[not longest[cyc].ok]
+
+--- of two paths as short, the one whose last node but one was reached
+--- first, as networkx 3.6.1 answers: y by the order of s's arcs, though x
+--- is the older node
+test keeps_the_path_networkx_keeps[]
+    g = graph.of_edges[[graph.Edge['x', 't', 1.0], graph.Edge['s', 'y', 1.0], graph.Edge['s', 'x', 1.0], graph.Edge['y', 't', 1.0]], false]
+    assert[path[dijkstra[g, 's'], 't'] eq ['s', 'y', 't']]
+
+--- a weight below zero is refused where the search meets it (b was "not
+--- reached", its distance below zero), and so is NaN
+test refuses_a_weight_below_zero[]
+    g = graph.of_edges[[graph.Edge['a', 'b', -2.0], graph.Edge['b', 'c', 1.0]], true]
+    r = dijkstra[g, 'a']
+    assert[not r.ok]
+    assert[r.kind eq 'graph']
+    assert[distance[dijkstra[g, 'b'], 'c'] eq 1.0]
+    q = dijkstra[graph.of_edges[[graph.Edge['a', 'b', nan]], true], 'a']
+    assert[not q.ok]
+
+--- a spanning tree is an undirected graph's, of weights that compare
+test spans_an_undirected_graph[]
+    t = spanning[graph.of_edges[[graph.Edge['a', 'b', 1.0], graph.Edge['c', 'b', 2.0]], true]]
+    assert[not t.ok]
+    assert[t.kind eq 'graph']
+    q = spanning[graph.of_edges[[graph.Edge['a', 'b', nan], graph.Edge['b', 'c', 1.0]], false]]
+    assert[not q.ok]
+
+--- a graph of no nodes has a longest path of no arcs
+test measures_an_empty_graph[]
+    assert[longest[graph.new[true]] eq 0]
+    assert[spanning[graph.new[false]].weight eq 0.0]
