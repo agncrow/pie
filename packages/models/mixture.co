@@ -1,11 +1,11 @@
 --- A Gaussian mixture: `k` bell curves, each with its own mean and
 --- spread per feature, and a weight for each — fitted by
---- expectation–maximisation from k-means' centres, for `rounds` rounds:
+--- expectation–maximisation from k-means' groups, for `rounds` rounds:
 --- each sample's responsibility is each curve's share of its likelihood,
 --- and each curve is refitted to the samples weighed by it. Where
 --- k-means gives a sample to one centre, a mixture gives it a probability
 --- per curve. `x` holds a row of features per sample.
-use math
+use math, kmeans
 
 struct Mixture [weights, means, variances]
 
@@ -69,59 +69,33 @@ fn variance_of[x, resp, j, m]
         weight = weight + resp[i][j]
     return total / (weight + sliver[]) + 0.000001
 
---- the index of the centre nearest a sample
-fn nearest[centres, r]
-    best = 0
-    best_d = norm[tensor[r] - centres[0]]
-    for j in range[1, len[centres]]
-        d = norm[tensor[r] - centres[j]]
-        if d lt best_d
-            best = j
-            best_d = d
-    return best
+--- the curves refitted to the samples, each weighed by its responsibility
+fn refitted[x, resp, k]
+    weights = for j in range[k]
+        weight_of[resp, j, len[x]]
+    means = for j in range[k]
+        mean_of[x, resp, j]
+    variances = for j in range[k]
+        variance_of[x, resp, j, means[j]]
+    return Mixture[weights, means, variances]
 
---- the mean of the samples nearest centre j, or the centre when none is
-fn centre_of[x, centres, j]
-    total = zeros[len[x[0]]]
-    count = 0
-    for r in x
-        if nearest[centres, r] eq j
-            total = total + tensor[r]
-            count = count + 1
-    if count eq 0
-        return centres[j]
-    return total / count
-
---- where the curves start: the first k samples as centres, moved to
---- their samples' means a few times (k-means' first rounds)
-fn starting_means[x, k]
-    centres = for j in range[k]
-        tensor[x[j]]
-    for step in range[10]
-        centres = for j in range[k]
-            centre_of[x, centres, j]
-    return centres
-
+--- `k` curves, each beginning as one of the groups ten rounds of k-means
+--- make: the group's share of the samples, its mean and its variances
 fn fit[x, k, rounds]
     n = len[x]
     if k lt 1 or k gt n
         return error['mixture: k is between 1 and the number of samples (`n`), got `k`', 'mixture']
-    means = starting_means[x, k]
-    variances = for j in range[k]
-        ones[len[x[0]]]
-    weights = for j in range[k]
-        1.0 / k
-    mx = Mixture[weights, means, variances]
+    groups = kmeans.fit[x, k, 10]
+    resp = for i in range[n]
+        row = for j in range[k]
+            0.0
+        row[groups.labels[i]] = 1.0
+        row
+    mx = refitted[x, resp, k]
     for step in range[rounds]
         resp = for r in x
             responsibilities[mx, r]
-        weights = for j in range[k]
-            weight_of[resp, j, n]
-        means = for j in range[k]
-            mean_of[x, resp, j]
-        variances = for j in range[k]
-            variance_of[x, resp, j, means[j]]
-        mx = Mixture[weights, means, variances]
+        mx = refitted[x, resp, k]
     return mx
 
 --- a probability per curve for one sample
@@ -160,6 +134,22 @@ test fits_data_in_any_units[]
     assert[abs[p[0] / 0.00000000000000000028806611695125705 - 1.0] lt 0.000000001]
     assert[classify[mx, [100000.0, 1.0]] eq 0]
     assert[classify[mx, [900000.0, 9.0]] eq 1]
+
+--- two groups a few hundredths apart: each curve begins with its group's
+--- own spread, for from a spread of 1 the two would share every sample and
+--- stay on the mean of them all. The numbers are those of scikit-learn
+--- 1.9.1's GaussianMixture, which begins from its k-means' groups too
+test begins_as_wide_as_the_groups[]
+    x = [[0.0], [0.05], [0.01], [0.06], [0.02], [0.055], [0.07]]
+    mx = fit[x, 2, 20]
+    assert[abs[mx.weights[0] - 0.4285722699989188] lt 0.000000000001]
+    assert[abs[mx.means[0][0] - 0.010000121939558619] lt 0.000000000001]
+    assert[abs[mx.means[1][0] - 0.05874998032940523] lt 0.000000000001]
+    assert[abs[mx.variances[0][0] - 0.00006767186249140009] lt 0.000000000001]
+    assert[abs[mx.variances[1][0] - 0.00005568900283912142] lt 0.000000000001]
+    same = fit[[[3.0], [3.0], [3.0]], 2, 5]
+    assert[same.weights eq [1.0, 0.0]]
+    assert[probability[same, [1.4]] eq [1.0, 0.0]]
 
 --- a sample far from every curve is the nearer one's, not each one's
 --- alike; a density over a thousand features has a logarithm still; a

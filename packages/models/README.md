@@ -118,6 +118,10 @@ holds a target (or a class) for each.
   many nodes another split served just as well, another feature's or
   another threshold of the same. `classify` answers the second of two
   classes that are even, as scikit-learn does. See Against scikit-learn.
+- `mixture` gives each curve a mean and a variance per feature, and no
+  slant between features (scikit-learn's `covariance_type = 'diag'`, with
+  its 1e-6 added to each variance); each begins as one of k-means' groups
+  and is refitted for `rounds` rounds.
 - `isolation` grows each tree from `sample` rows drawn without
   replacement (every row where there are no more), cutting at random a
   feature drawn from those that vary, as Liu, Ting and Zhou's forest does;
