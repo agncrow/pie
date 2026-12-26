@@ -2,13 +2,16 @@
 --- the class `1` against `0`, precision, recall and their harmonic mean;
 --- for values, the root mean square error, the mean absolute error and
 --- r². `truth` holds what was so, `guess` what the model said, one per
---- sample, as lists of one length.
+--- sample, as lists of one length; every score answers an error value for
+--- lists of two lengths or of no samples.
 use math
 
---- the two lists checked to be one length
+--- the two lists checked to be one length, and to hold a sample
 fn paired[truth, guess]
     if len[truth] ne len[guess]
         return error['metrics: truth and guess are one length, got `len[truth]` and `len[guess]`', 'metrics']
+    if len[truth] eq 0
+        return error['metrics: no samples to score', 'metrics']
     return len[truth]
 
 --- the share of samples classed right
@@ -60,24 +63,36 @@ fn f1[truth, guess]
 --- the root of the mean squared error
 fn rmse[truth, guess]
     n = paired[truth, guess]
+    if not n.ok
+        return n
     d = tensor[truth] - tensor[guess]
     return sqrt[sum[d .* d] / float[n]]
 
 --- the mean absolute error
 fn mae[truth, guess]
     n = paired[truth, guess]
+    if not n.ok
+        return n
     return sum[abs[tensor[truth] - tensor[guess]]] / float[n]
 
---- the share of the truth's variance the guesses explain
+--- the share of the truth's variance the guesses explain; of a truth that
+--- does not vary, 1 where every guess is it and 0 otherwise, as
+--- scikit-learn has it, and NaN of one sample
 fn r2[truth, guess]
     n = paired[truth, guess]
+    if not n.ok
+        return n
+    if n eq 1
+        return nan
     t = tensor[truth]
     d = t - tensor[guess]
-    spread = t - mean[t]
-    total = sum[spread .* spread]
-    if total eq 0.0
+    missed = sum[d .* d]
+    if min[t] eq max[t]
+        if missed eq 0.0
+            return 1.0
         return 0.0
-    return 1.0 - sum[d .* d] / total
+    spread = t - mean[t]
+    return 1.0 - missed / sum[spread .* spread]
 
 test scores_classes_and_values[]
     truth = [1, 0, 1, 1, 0, 0]
@@ -92,3 +107,26 @@ test scores_classes_and_values[]
     assert[abs[r2[[1.0, 2.0, 3.0], [1.0, 2.0, 3.0]] - 1.0] lt 0.000001]
     assert[abs[r2[[1.0, 2.0, 3.0], [2.0, 2.0, 2.0]]] lt 0.000001]
     assert[not accuracy[[1, 0], [1]].ok]
+
+--- scikit-learn 1.9.1's scores at the edges: `r2_score` answers 1 for a
+--- constant met exactly, 0 for one missed and nan for one sample; every
+--- metric refuses lists of two lengths, and lists of none, where a guess
+--- of one number had been held against each of three (an r2 of −1.5 for a
+--- guess of 1 against 1, 2 and 3)
+test refuses_what_does_not_pair[]
+    for v in [2.0, 0.1]
+        assert[r2[[v, v, v], [v, v, v]] eq 1.0]
+        assert[r2[[v, v, v], [v, v, v + 1.0]] eq 0.0]
+    one = r2[[1.0], [1.0]]
+    assert[one ne one]
+    assert[abs[r2[[1.0, 2.0, 4.0], [1.0, 2.0, 3.0]] - 0.7857142857142857] lt 0.000000000001]
+    three = [1.0, 2.0, 3.0]
+    for n in range[3]
+        few = tensor[range[n]]
+        assert[not rmse[three, few].ok and not rmse[few, three].ok]
+        assert[not mae[three, few].ok and not mae[few, three].ok]
+        assert[not r2[three, few].ok and not r2[few, three].ok]
+        assert[not accuracy[three, few].ok and not f1[few, three].ok]
+    assert[not rmse[[], []].ok and not mae[[], []].ok and not r2[[], []].ok]
+    assert[not accuracy[[], []].ok and not precision[[], []].ok]
+    assert[not recall[[], []].ok and not f1[[], []].ok]
