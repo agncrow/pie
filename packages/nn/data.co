@@ -90,8 +90,10 @@ fn subset_random_sampler[indices, seed = -1]
 --- num_samples positions drawn by their weights (WeightedRandomSampler,
 --- through torch.multinomial)
 fn weighted_random_sampler[weights, num_samples, replacement = true, seed = -1]
-    if len[weights.shape] ne 1
-        halt['weights should be a 1d sequence but given weights have shape `weights.shape`']
+    --- a list, a frame's column or a tensor: a tensor of any of them has a shape
+    dims = m.tensor[weights].shape
+    if len[dims] ne 1
+        halt['weights should be a 1d sequence but given weights have shape `dims`']
     w = m.flatten[weights] + 0.0
     why = _samples_refused[num_samples]
     if why ne ''

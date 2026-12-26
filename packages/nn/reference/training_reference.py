@@ -4,18 +4,21 @@
 
 held_data.co compares pie's answers with:
 
-  expected/data_ints.csv   the positions a seeded loader, sampler and split
-                           hand out where the seed is negative
+  data/data_weights.csv    weights as a frame's column
+  expected/data_ints.csv   the positions a loader and samplers hand out
+                           where the seed is negative, and those drawn by
+                           the weights
   expected/data_rows.csv   the items of tensors of one to five axes at a
                            batch's positions: from the end, repeated, none
 """
 import os
 
 import torch
-from torch.utils.data import DataLoader, RandomSampler, SubsetRandomSampler, TensorDataset, default_collate
+from torch.utils.data import (DataLoader, RandomSampler, SubsetRandomSampler, TensorDataset, WeightedRandomSampler,
+                              default_collate)
 
 torch.set_default_dtype(torch.float64)
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'expected')
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def gen(seed):
@@ -28,7 +31,7 @@ def text(values):
 
 
 def write(name, header, lines):
-    with open(os.path.join(OUT, name), 'w') as f:
+    with open(os.path.join(HERE, name), 'w') as f:
         f.write('\n'.join([header] + lines) + '\n')
 
 
@@ -36,13 +39,17 @@ def order(loader, epochs):
     return [int(i) for _ in range(epochs) for batch in loader for i in batch]
 
 
+weights = [0.5, 1.0, 0.25]
+write('data/data_weights.csv', 'item,weight', ['%d,%r' % (i, w) for i, w in enumerate(weights)])
+
 ten = range(10)
 ints = [
     ('loader_seed_-5', order(DataLoader(ten, batch_size=4, shuffle=True, generator=gen(-5)), 2)),
     ('random_seed_-7', order(DataLoader(ten, batch_size=4, sampler=RandomSampler(ten, generator=gen(-7))), 2)),
     ('subset_seed_-2', order(DataLoader(ten, batch_size=4, sampler=SubsetRandomSampler([5, 7, 9, 2], generator=gen(-2))), 2)),
+    ('weighted_seed_3', list(WeightedRandomSampler(weights, 5, generator=gen(3)))),
 ]
-write('data_ints.csv', 'case,values', ['%s,%s' % (name, text(v)) for name, v in ints])
+write('expected/data_ints.csv', 'case,values', ['%s,%s' % (name, text(v)) for name, v in ints])
 
 lines = []
 for shape in [(5,), (5, 1), (5, 3), (5, 2, 2), (5, 1, 2, 2), (5, 2, 1, 2, 2), (5, 0)]:
@@ -53,4 +60,4 @@ for shape in [(5,), (5, 1), (5, 3), (5, 2, 2), (5, 1, 2, 2), (5, 2, 1, 2, 2), (5
         if at:
             assert torch.equal(default_collate([TensorDataset(t)[i] for i in at])[0], got)
         lines.append('%s,%s,%s,%s' % (text(shape), text(at), text(got.shape), text(int(v) for v in got.flatten())))
-write('data_rows.csv', 'dims,positions,laid,items', lines)
+write('expected/data_rows.csv', 'dims,positions,laid,items', lines)

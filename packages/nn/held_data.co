@@ -113,6 +113,27 @@ test a_negative_seed_draws_as_torchs[]
     ints_of['random_seed_-7', epochs[data.sampled[data.loader[10, batch_size = 4], data.random_sampler[10, seed = -7]], 2].order, file = 'data_ints'] eq ''
     ints_of['subset_seed_-2', epochs[data.sampled[data.loader[10, batch_size = 4], data.subset_random_sampler[[5, 7, 9, 2], seed = -2]], 2].order, file = 'data_ints'] eq ''
 
+--- weights are numbers written down, a list grown, a tensor or a frame's
+--- column, and draw alike
+fn weights_apart[]
+    grown = []
+    for w in [0.5, 1.0, 0.25]
+        grown = push[grown, w]
+    column = frame.load['packages/nn/reference/data/data_weights.csv'].weight
+    samplers = [data.weighted_random_sampler[[0.5, 1.0, 0.25], 5, seed = 3]]
+    samplers = push[samplers, data.weighted_random_sampler[grown, 5, seed = 3]]
+    samplers = push[samplers, data.weighted_random_sampler[math.tensor[grown], 5, seed = 3]]
+    samplers = push[samplers, data.weighted_random_sampler[column, 5, seed = 3]]
+    out = []
+    for s in samplers
+        line = ints_of['weighted_seed_3', data.sample[s, rng.default_generator[]].order, file = 'data_ints']
+        if line ne ''
+            out = push[out, line]
+    return out
+
+test weights_are_a_list_a_tensor_or_a_column[]
+    weights_apart[] eq []
+
 --- the whole numbers a cell of the reference lists, `-` where it has none
 fn numbers_of[cell]
     out = []
