@@ -1,10 +1,14 @@
 --- The lasso and the elastic net: least squares with the coefficients'
 --- sizes penalised — `ratio` of `penalty` on their absolute values,
 --- which drives the needless ones to exactly zero, the rest on their
---- squares — fitted by coordinate descent, each coefficient in turn with
---- the others held. `ratio` 1 is the lasso, 0 is ridge. The features and
---- the target are centred, and the intercept comes from their means. `x`
---- holds a row of features per sample, `y` a number for each.
+--- squares — fitted by coordinate descent, `steps` rounds of each
+--- coefficient in turn with the others held. What it makes least is
+--- scikit-learn's: the squared error over 2n, plus `penalty` times
+--- (`ratio` times the coefficients' absolute values and half of 1 −
+--- `ratio` times their squares). So `ratio` 1 is the lasso, and 0 is
+--- `ridge.fit` at n times the penalty. The features and the target are
+--- centred, and the intercept comes from their means. `x` holds a row of
+--- features per sample, `y` a number for each.
 use math
 
 struct Lasso [coef, intercept]
@@ -15,6 +19,13 @@ fn column[x, j]
         float[r[j]]
     return tensor[out]
 
+--- the mean, or the value itself where every one is it, which the
+--- rounding of a mean can miss and so leave a spread of 1e-17 to fit
+fn middle[t]
+    if min[t] eq max[t]
+        return t[0]
+    return mean[t]
+
 --- `z` pulled towards zero by `lam`, and to zero within it
 fn soft[z, lam]
     if z gt lam
@@ -24,12 +35,16 @@ fn soft[z, lam]
     return 0.0
 
 fn fit[x, y, penalty, ratio, steps]
-    if ratio lt 0.0 or ratio gt 1.0
+    if not (ratio gte 0.0 and ratio lte 1.0)
         return error['lasso: ratio is between 0 (ridge) and 1 (the lasso), got `ratio`', 'lasso']
+    if not (penalty gte 0.0)
+        return error['lasso: penalty is 0 or more, got `penalty`', 'lasso']
     n = len[y]
+    if len[x] ne n
+        return error['lasso: a target for each row, got `len[x]` rows and `n` targets', 'lasso']
     k = len[x[0]]
     means = for j in range[k]
-        mean[column[x, j]]
+        middle[column[x, j]]
     centred = for j in range[k]
         column[x, j] - means[j]
     ys = tensor[y]
@@ -72,3 +87,32 @@ test drops_the_needless_feature[]
     assert[r.coef[1] ne 0.0]
     assert[abs[predict[r, [[7.0, 1.0]]][0] - 21.0] lt 1.0]
     assert[not fit[x, y, 0.5, 2.0, 10].ok]
+
+--- scikit-learn 1.9.1's `ElasticNet(alpha, l1_ratio)` with `penalty` and
+--- `ratio` as they are, the needless coefficient exactly 0 as it is there;
+--- at `ratio` 0 its `Ridge` at n times the penalty
+test agrees_with_scikit_learn[]
+    x = [[1.0, 2.0, 0.5], [2.0, 1.0, 1.5], [3.0, 4.0, 0.0], [4.0, 3.0, 2.0], [5.0, 6.0, 1.0], [6.0, 4.0, 2.5]]
+    y = [1.0, 3.0, 2.0, 6.0, 5.0, 8.0]
+    settings = [[0.1, 1.0], [0.1, 0.5], [0.1, 0.0], [0.7, 1.0], [3.0, 1.0]]
+    coefs = [[0.867857142857143, 0.0, 1.2785714285714282], [0.8790710210682358, 0.0, 1.2481020619019814], [1.0001448800645034, -0.112219058657529, 1.0940964523281593], [0.9321428571428572, 0.0, 0.3785714285714288], [0.2571428571428571, 0.0, 0.0]]
+    intercepts = [-0.46904761904761916, -0.47020948444963473, -0.3273974501108645, 0.43095238095238075, 3.266666666666667]
+    for i in range[5]
+        m = fit[x, y, settings[i][0], settings[i][1], 2000]
+        assert[max[abs[m.coef - coefs[i]]] lt 0.000000000001]
+        assert[abs[m.intercept - intercepts[i]] lt 0.000000000001]
+        assert[(m.coef[1] eq 0.0) eq (coefs[i][1] eq 0.0)]
+
+--- a penalty below 0 has no least (a coefficient of 5·10³³ had come of
+--- −1), and NaN is no penalty or ratio (every coefficient had been 0); one
+--- target is not every row's; and a feature that does not vary says
+--- nothing whatever its value (three 0.1s had a coefficient of −24)
+test refuses_what_has_no_answer[]
+    x = [[1.0, 0.1], [2.0, 0.1], [4.0, 0.1]]
+    y = [1.0, 2.0, 5.0]
+    assert[not fit[x, y, -1.0, 1.0, 10].ok and not fit[x, y, nan, 1.0, 10].ok]
+    assert[not fit[x, y, 0.1, nan, 10].ok]
+    assert[not fit[x, [5.0], 0.1, 1.0, 10].ok and not fit[x, [1.0, 2.0], 0.1, 1.0, 10].ok]
+    m = fit[x, y, 0.0, 1.0, 100]
+    assert[abs[m.coef[0] - 1.3571428571428572] lt 0.000000000001 and m.coef[1] eq 0.0]
+    assert[abs[m.intercept + 0.5] lt 0.000000000001]

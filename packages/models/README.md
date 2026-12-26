@@ -74,6 +74,11 @@ holds a target (or a class) for each.
   intercept exact and unpenalised; `penalty = 0` is least squares, the
   smallest coefficients taken where the features do not settle them (one that
   does not vary, or is the sum of others, or more features than rows).
+- `lasso` makes least what scikit-learn's `ElasticNet` does, `penalty` its
+  `alpha` and `ratio` its `l1_ratio`: the squared error over 2n, plus
+  `penalty` times (`ratio` times the coefficients' absolute values and half of
+  1 − `ratio` times their squares). `ratio` 0 is `ridge` at n times the
+  penalty.
 - `knn` keeps the data and does the work when asked: Euclidean distance,
   the smaller class on a tie.
 - `bayes` fits one normal per feature per class, a variance floored so a
