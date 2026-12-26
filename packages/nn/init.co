@@ -58,6 +58,11 @@ fn _fan[shape, mode]
 fn _shaped[flat, shape]
     return shapes.laid[flat, shape]
 
+--- a tensor of no numbers, which PyTorch draws nothing for, and the
+--- generator as it was
+fn _none[g, shape]
+    return Drawn[_shaped[m.zeros[0], shape], g]
+
 --- uniform[g, shape, a, b]: each number uniform on [a, b)
 fn uniform[g, shape, a = 0.0, b = 1.0]
     d = rng.uniform[g, shapes.product[shape], a, b]
@@ -137,11 +142,15 @@ fn xavier_normal[g, shape, gain = 1.0]
 --- kaiming_uniform[g, shape, a, mode, nonlinearity] and kaiming_normal:
 --- He's, the standard deviation gain / √fan, the fan in or the fan out
 fn kaiming_uniform[g, shape, a = 0.0, mode = 'fan_in', nonlinearity = 'leaky_relu']
+    if 0 in shape
+        return _none[g, shape]
     sigma = calculate_gain[nonlinearity, a] / sqrt[float[_fan[shape, mode]]]
     bound = sqrt[3.0] * sigma
     return uniform[g, shape, -bound, bound]
 
 fn kaiming_normal[g, shape, a = 0.0, mode = 'fan_in', nonlinearity = 'leaky_relu']
+    if 0 in shape
+        return _none[g, shape]
     sigma = calculate_gain[nonlinearity, a] / sqrt[float[_fan[shape, mode]]]
     return normal[g, shape, 0.0, sigma]
 
@@ -149,14 +158,16 @@ fn kaiming_normal[g, shape, a = 0.0, mode = 'fan_in', nonlinearity = 'leaky_relu
 fn _cdf[x]
     return (1.0 + m.erf[x / sqrt[2.0]]) / 2.0
 
---- erfinv[y]: the inverse error function, element-wise on (−1, 1) —
---- PyTorch's (ATen's calc_erfinv, Pavlis's translation of MATLAB's): a
---- rational start, central within 0.7 and in the tails beyond, then two
---- Newton steps on erf, in PyTorch's order of operations. Crow's erf is
---- musl's, the same on every platform, where PyTorch's is the platform's:
---- the two are an ulp apart at some numbers, and in the far tail a Newton
---- step divides that ulp by erf's slope (7e-6 at 0.999999), so there the
---- answers agree to 1e-11, and to the last digit or two elsewhere
+--- erfinv[y]: the inverse error function, element-wise on [−1, 1], ±1's
+--- the infinities — PyTorch's (ATen's calc_erfinv, Pavlis's translation of
+--- MATLAB's): a rational start, central within 0.7 and in the tails
+--- beyond, then two Newton steps on erf, in PyTorch's order of operations.
+--- Crow's erf is musl's, the same on every platform, where PyTorch's is
+--- the platform's: the two are an ulp apart at some numbers, and in the
+--- far tail a Newton step divides that ulp by erf's slope (7e-6 at
+--- 0.999999). So the answers agree to the last digit or two within ±0.999,
+--- to 1e-11 at ±0.999999, and less further out (2e-6 at 1 − 1e-12, with
+--- PyTorch's as far from the true value as pie's)
 fn erfinv[y]
     s = y * 0.0
     central = m.abs[y] - 0.7 lte 0.0
@@ -173,13 +184,16 @@ fn erfinv[y]
     slope = 2.0 / sqrt[m.pi]
     x = x - (m.erf[x] - y) ./ (m.exp[-(x .* x)] * slope)
     x = x - (m.erf[x] - y) ./ (m.exp[-(x .* x)] * slope)
-    return x
+    return m.where[m.abs[y] - 1.0 eq 0.0, y * inf, x]
 
 --- trunc_normal[g, shape, mu, sigma, a, b]: normal of mean mu and
 --- standard deviation sigma, held to [a, b] — PyTorch's method: uniform
 --- between the bounds' probabilities, through the inverse of the normal's
---- (within 1e-11 of PyTorch's: erfinv says why)
+--- (within 1e-11 of PyTorch's: erfinv says why). Bounds turned round and a
+--- sigma of 0 or less are refused
 fn trunc_normal[g, shape, mu = 0.0, sigma = 1.0, a = -2.0, b = 2.0]
+    if sigma eq 0.0
+        halt['trunc_normal_ divides by std, which is 0']
     lo = _cdf[(a - mu) / sigma]
     hi = _cdf[(b - mu) / sigma]
     d = rng.uniform[g, shapes.product[shape], 2.0 * lo - 1.0, 2.0 * hi - 1.0]
@@ -194,6 +208,8 @@ fn trunc_normal[g, shape, mu = 0.0, sigma = 1.0, a = -2.0, b = 2.0]
 fn orthogonal[g, shape, gain = 1.0]
     if len[shape] lt 2
         halt['only tensors with 2 or more dimensions are supported']
+    if 0 in shape
+        return _none[g, shape]
     rows = shape[0]
     cols = shapes.product[shape] / rows
     d = rng.normal[g, rows * cols]

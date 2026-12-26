@@ -1934,9 +1934,17 @@ fn _transformer_drawn[model, g]
 --- start their weights within: √3 · gain / √fan_in, the gain a leaky
 --- relu's of slope √5, in PyTorch's order of operations
 fn _kaiming_bound[fan_in]
+    if fan_in eq 0
+        return 0.0
     a = sqrt[5.0]
     gain = sqrt[2.0 / (1.0 + a * a)]
     return sqrt[3.0] * (gain / sqrt[float[fan_in]])
+
+--- the bound a bias is drawn within, 1/√fan in: 0 where nothing comes in
+fn _bias_bound[fan_in]
+    if fan_in eq 0
+        return 0.0
+    return 1.0 / sqrt[float[fan_in]]
 
 fn _own_drawn[layer, g]
     f = layer.form
@@ -1946,7 +1954,7 @@ fn _own_drawn[layer, g]
         bound = _kaiming_bound[ins]
         w = rng.uniform[g, outs * ins, -bound, bound]
         if layer.flags[0]
-            b = 1.0 / sqrt[float[ins]]
+            b = _bias_bound[ins]
             bias = rng.uniform[w.generator, outs, -b, b]
             return rng.Floats[concat[w.values, bias.values], bias.generator]
         return w
@@ -1975,7 +1983,7 @@ fn _own_drawn[layer, g]
         bound = _kaiming_bound[fan_in]
         w = rng.uniform[g, count, -bound, bound]
         if layer.flags[0]
-            b = 1.0 / sqrt[float[fan_in]]
+            b = _bias_bound[fan_in]
             bias = rng.uniform[w.generator, outs, -b, b]
             return rng.Floats[concat[w.values, bias.values], bias.generator]
         return w
