@@ -31,8 +31,8 @@ and the tensor operations the spec lists.
 
 | File | Function | Answer |
 |------|----------|--------|
-| `scalar` | `bracket[f, a, b]` | a `Bracket[a, b, c, fa, fb, fc, calls]` around a minimum, found from two points as scipy's `bracket` finds it; an error of kind `'optimize'` where none is |
-| | `brent[f, a, b]`, `brent_in[f, bracket]` | a `Found[x, value, iterations, calls]`: Brent's method — parabolic steps where they help, golden-section steps otherwise — from two points (bracketed first) or within a bracket (scipy's `minimize_scalar`, method `'brent'`) |
+| `scalar` | `bracket[f, a, b]` | a `Bracket[a, b, c, fa, fb, fc, calls]` around a minimum, found from two points as scipy's `bracket` finds it; an error of kind `'optimize'` where none of finite points is |
+| | `brent[f, a, b]`, `brent_in[f, bracket]` | a `Found[x, value, iterations, calls]`: Brent's method — parabolic steps where they help, golden-section steps otherwise — from two points (bracketed first) or within a bracket whose middle point is lower than both ends (scipy's `minimize_scalar`, method `'brent'`) |
 | | `golden[f, a, b]`, `golden_in[f, bracket]` | the golden section (method `'golden'`) |
 | | `bounded[f, lo, hi]` | the minimum between two bounds (method `'bounded'`); its iterations and calls are one count, as scipy reports them |
 | `roots` | `bisect[f, a, b]`, `brentq[f, a, b]` | a `Root[x, iterations, calls]` from an interval whose ends differ in sign — halved, or by Brent's method (scipy's `bisect`, `brentq`); an error of kind `'optimize'` where the signs agree |
@@ -67,8 +67,7 @@ iterations and calls are scipy's (2026-10-06):
 
 | Method | Cases | Point | Value | Iterations and calls |
 |---|---|---|---|---|
-| `bracket`, `brent`, `bounded` | a wavy parabola from three starts, `exp(x) − 3x` | 0 | 0 | the same |
-| `golden` | the same | 0, and 5e-9 on `exp(x) − 3x` | 0 | the same |
+| `bracket`, `brent`, `golden`, `bounded` | a wavy parabola from three starts, `exp(x) − 3x` | 0 | 0 | the same |
 | `bisect`, `brentq`, `newton`, `secant` | `x³ − 2x − 5`, `cos x − x`, both roots of `exp(x) − 3x` | 0 | 0 | the same |
 | `nelder_mead` | Rosenbrock in 2 and 4, a sphere in 3, Beale, Booth, Himmelblau | 0 to 8e-14 | 0 | the same |
 | `bfgs` | the same, gradients by `grad` | 0 to 7e-15 | 0 | the same |
@@ -76,11 +75,8 @@ iterations and calls are scipy's (2026-10-06):
 Newton's and BFGS's derivatives come from `grad` here where scipy was
 given them written out — `cos x − x` and `exp(x) − 3x` included — and
 the points still agree, which also holds Crow's automatic
-differentiation to scipy's formulas. The one visible
-difference, the golden section's point on `exp(x) − 3x`, is one
-golden-section step: the two last points' values differ in the last bit
-of `exp` between Rust and Python, and each side keeps the one it finds
-lower. `crow run -i packages/optimize/compare.co <folder>` and `crow run`
+differentiation to scipy's formulas.
+`crow run -i packages/optimize/compare.co <folder>` and `crow run`
 print the same lines.
 
 ## Tests

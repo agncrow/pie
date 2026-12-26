@@ -8,8 +8,8 @@
 --- `f` — to the last digit (the README says how).
 use math
 
---- three points around a minimum: `b` between `a` and `c`, lower than
---- both, and the calls it took to find them
+--- three points around a minimum: `b` between `a` and `c`, as low as one
+--- of them and lower than the other, and the calls it took to find them
 struct Bracket [a, b, c, fa, fb, fc, calls]
 --- a minimum found: where, the value there, the iterations and the calls
 struct Found [x, value, iterations, calls]
@@ -17,7 +17,7 @@ struct Found [x, value, iterations, calls]
 --- a bracket from two points, as scipy's `bracket`: steps of the golden
 --- ratio past the lower point, a parabolic guess where it helps, until
 --- the middle point is the lowest; an error of kind 'optimize' when no
---- bracket is found
+--- bracket of finite points is found
 fn bracket[f, xa0, xb0]
     gold = 1.618034
     verysmall = 10.0 ^ (0 - 21)
@@ -94,12 +94,15 @@ fn bracket[f, xa0, xb0]
         fc = fw
     lowest = (fb lt fc and fb lte fa) or (fb lt fa and fb lte fc)
     ordered = (xa lt xb and xb lt xc) or (xc lt xb and xb lt xa)
-    if not (lowest and ordered)
+    finite = abs[xa] lt inf and abs[xc] lt inf
+    if not (lowest and ordered and finite)
         return error['bracket: the search ended without a bracket — try other points', 'optimize']
     return Bracket[xa, xb, xc, fa, fb, fc, calls]
 
 --- a bracket as given: `a` and `c` either way round, `b` between them
---- and lowest, or an error of kind 'optimize'
+--- and lower than both, or an error of kind 'optimize' (scipy holds three
+--- points it is given to this, and not those its `bracket` found, where
+--- two may tie)
 fn checked[br]
     xa = br.a
     xc = br.c
@@ -119,7 +122,14 @@ fn checked[br]
 --- golden-section step otherwise, until the interval is within `xtol`
 --- of the minimum (scipy's `minimize_scalar`, method 'brent')
 fn brent_in[f, bracket_in, xtol = 0.0000000148]
-    br = checked[bracket_in]
+    return _brent_within[f, checked[bracket_in], xtol]
+
+--- Brent's method from two points: the bracket found first
+fn brent[f, a, b, xtol = 0.0000000148]
+    return _brent_within[f, bracket[f, a, b], xtol]
+
+--- the method itself, its bracket either way round
+fn _brent_within[f, br, xtol]
     mintol = 0.00000000001
     cg = 0.3819660
     maxiter = 500
@@ -129,8 +139,8 @@ fn brent_in[f, bracket_in, xtol = 0.0000000148]
     fw = br.fb
     fv = br.fb
     fx = br.fb
-    a = br.a
-    b = br.c
+    a = min[br.a, br.c]
+    b = max[br.a, br.c]
     deltax = 0.0
     rounds = 0
     calls = br.calls
@@ -209,15 +219,19 @@ fn brent_in[f, bracket_in, xtol = 0.0000000148]
         rounds = rounds + 1
     return Found[x, fx, rounds, calls]
 
---- Brent's method from two points: the bracket found first
-fn brent[f, a, b, xtol = 0.0000000148]
-    return brent_in[f, bracket[f, a, b], xtol = xtol]
-
 --- the golden section within a bracket: the interval cut at the golden
 --- ratio, the higher end dropped, until it is within `xtol` of the
 --- points (scipy's method 'golden')
 fn golden_in[f, bracket_in, xtol = 0.000000014901161193847656]
-    br = checked[bracket_in]
+    return _golden_within[f, checked[bracket_in], xtol]
+
+--- the golden section from two points: the bracket found first, and cut
+--- from its `a` to its `c`, whichever way they run
+fn golden[f, a, b, xtol = 0.000000014901161193847656]
+    return _golden_within[f, bracket[f, a, b], xtol]
+
+--- the cutting itself
+fn _golden_within[f, br, xtol]
     maxiter = 5000
     g_r = 0.61803399
     g_c = 1.0 - g_r
@@ -258,10 +272,6 @@ fn golden_in[f, bracket_in, xtol = 0.000000014901161193847656]
         return Found[x1, f1, rounds, calls]
     return Found[x2, f2, rounds, calls]
 
---- the golden section from two points: the bracket found first
-fn golden[f, a, b, xtol = 0.000000014901161193847656]
-    return golden_in[f, bracket[f, a, b], xtol = xtol]
-
 --- the minimum between two bounds: Brent's method with the bounds as
 --- the interval, a golden-section step where a parabolic one would not
 --- do (scipy's method 'bounded'); `iterations` and `calls` are the same
@@ -269,6 +279,8 @@ fn golden[f, a, b, xtol = 0.000000014901161193847656]
 fn bounded[f, lo, hi, xatol = 0.00001]
     if lo gt hi
         return error['bounded: the lower bound is above the upper', 'optimize']
+    if not (abs[lo] lt inf and abs[hi] lt inf)
+        return error['bounded: the bounds must be finite numbers', 'optimize']
     maxfun = 500
     sqrt_eps = sqrt[0.00000000000000022]
     golden_mean = 0.5 * (3.0 - sqrt[5.0])
@@ -390,3 +402,43 @@ test finds_a_bounded_minimum[]
     assert[abs[brent[cup, 0.0, 2.0].x - ln[3.0]] lt 0.000001]
     assert[not brent_in[cup, Bracket[0.0, 5.0, 2.0, cup[0.0], cup[5.0], cup[2.0], 3]].ok]
     assert[not bounded[cup, 4.0, -2.0].ok]
+
+fn square[x]
+    return x ^ 2
+
+--- two starts as high as each other, either side of the minimum: the
+--- bracket's middle ties with an end, which scipy's `bracket` allows and
+--- its methods narrow (scipy 1.18.1: x and value, 5 iterations and 8
+--- calls, 814 and 819). The same three points handed over as a bracket
+--- are refused, as scipy refuses them
+test narrows_a_bracket_whose_middle_ties[]
+    br = bracket[square, -1.0, 1.0]
+    assert[br.fa eq br.fb and br.fb lt br.fc and br.calls eq 3]
+    b = brent[square, -1.0, 1.0]
+    assert[abs[b.x + 0.0000000000000002220446049250313] lt 0.0000000000000000000000000001]
+    assert[b.iterations eq 5 and b.calls eq 8]
+    g = golden[square, -1.0, 1.0]
+    assert[abs[g.x] lt 10.0 ^ (0 - 161) and g.value eq 0.0]
+    assert[g.iterations eq 814 and g.calls eq 819]
+    assert[not brent_in[square, br].ok and not golden_in[square, br].ok]
+
+--- a bracket found descending is cut the way it was found (scipy 1.18.1:
+--- 1.0986122869874064), and one handed over is turned round first
+--- (1.0986122923891843): a golden-section step apart, both within the
+--- tolerance of ln 3
+test cuts_a_bracket_the_way_scipy_does[]
+    br = bracket[cup, 0.0, 2.0]
+    assert[br.a gt br.b and br.b gt br.c]
+    found = golden[cup, 0.0, 2.0]
+    assert[abs[found.x - 1.0986122869874064] lt 0.000000000001]
+    given = golden_in[cup, br]
+    assert[abs[given.x - 1.0986122923891843] lt 0.000000000001]
+    assert[found.iterations eq 40 and found.calls eq 45 and given.iterations eq 40]
+
+--- points that are not finite are no bracket and no bounds, as scipy
+--- refuses them
+test refuses_what_is_not_finite[]
+    assert[not bracket[square, 0.0 - inf, 1.0].ok]
+    assert[not bounded[cup, 0.0 - inf, 5.0].ok and not bounded[cup, -5.0, inf].ok]
+    assert[not bounded[cup, nan, 5.0].ok and not bounded[cup, 0.0, nan].ok]
+    assert[bounded[cup, 2.0, 2.0].x eq 2.0]
