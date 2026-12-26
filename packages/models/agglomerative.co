@@ -2,66 +2,88 @@
 --- closest merged, again and again, until `k` remain. How close two
 --- clusters are is the `linkage`: 'single' (their nearest pair of
 --- samples), 'complete' (their farthest) or 'average' (the mean over
---- every pair). `x` holds a row of features per sample.
+--- every pair). `x` holds a row of features per sample. The samples'
+--- distances are measured once: a merged cluster's are had from its two
+--- parts' (the nearer, the farther, or their mean, each part counted by
+--- its samples), and each cluster's nearest is kept, so a merge looks
+--- again only at the clusters it may have moved. Of pairs as close as
+--- each other the first is merged, a merged cluster coming last.
 use math
 
 struct Merged [labels]
 
-fn distance[a, b]
-    return norm[tensor[a] - tensor[b]]
+--- each sample's distance to the others, a row a sample; itself infinitely
+--- far, so that it is never its own nearest
+fn distances[t]
+    out = for i in range[t.shape[0]]
+        d = t - t[i]
+        row = sqrt[sum[d .* d, 1]]
+        row[i] = inf
+        row
+    return out
 
---- the distance between two clusters (lists of indices), by the linkage
-fn apart[x, members_a, members_b, linkage]
-    best = 0.0
-    first = true
-    total = 0.0
-    count = 0
-    for i in members_a
-        for j in members_b
-            d = distance[x[i], x[j]]
-            total = total + d
-            count = count + 1
-            if first
-                best = d
-                first = false
-            else
-                if linkage eq 'single' and d lt best
-                    best = d
-                if linkage eq 'complete' and d gt best
-                    best = d
-    if linkage eq 'average'
-        return total / count
-    return best
+--- how far the others are from two clusters merged, `da` and `db` the
+--- distances from each and `na` and `nb` how many samples they hold
+fn joined[da, db, na, nb, linkage]
+    if linkage eq 'single'
+        return where[da - db lt 0.0, da, db]
+    if linkage eq 'complete'
+        return where[da - db gt 0.0, da, db]
+    return (da * float[na] + db * float[nb]) / float[na + nb]
 
 fn fit[x, k, linkage]
     n = len[x]
     if k lt 1 or k gt n
         return error['agglomerative: k is between 1 and the number of samples (`n`), got `k`', 'agglomerative']
-    if linkage ne 'single' and linkage ne 'complete' and linkage ne 'average'
+    if linkage not in ['single', 'complete', 'average']
         return error['agglomerative: linkage is single, complete or average, got `linkage`', 'agglomerative']
-    groups = for i in range[n]
+    points = for r in x
+        tensor[r]
+    t = stack[points]
+    if not (max[abs[t]] lt inf)
+        return error['agglomerative: a feature is a finite number', 'agglomerative']
+    rows = distances[t]
+    nearest = for row in rows
+        min[row]
+    members = for i in range[n]
         [i]
-    while len[groups] gt k
-        best_a = 0
-        best_b = 1
-        best_d = apart[x, groups[0], groups[1], linkage]
-        for a in range[len[groups]]
-            for b in range[a + 1, len[groups]]
-                d = apart[x, groups[a], groups[b], linkage]
-                if d lt best_d
-                    best_d = d
-                    best_a = a
-                    best_b = b
-        merged = concat[groups[best_a], groups[best_b]]
+    left = for i in range[n]
+        i
+    while len[left] gt k
+        --- the closest pair: the first cluster whose nearest is as near as
+        --- any, and the first of the others that is so near
+        gaps = for c in left
+            nearest[c]
+        a = left[argmin[gaps]]
+        there = rows[a]
+        gaps = for c in left
+            there[c]
+        b = left[argmin[gaps]]
+        da = rows[a]
+        db = rows[b]
+        merged = joined[da, db, len[members[a]], len[members[b]], linkage]
+        merged[a] = inf
+        merged[b] = inf
         rest = []
-        for g in range[len[groups]]
-            if g ne best_a and g ne best_b
-                rest = push[rest, groups[g]]
-        groups = push[rest, merged]
+        for c in left
+            if c ne a and c ne b
+                rest = push[rest, c]
+                rows[c][a] = merged[c]
+                rows[c][b] = inf
+                if merged[c] lte nearest[c]
+                    nearest[c] = merged[c]
+                else
+                    --- (one of the two was its nearest, and is farther now)
+                    if min[da[c], db[c]] lte nearest[c]
+                        nearest[c] = min[rows[c]]
+        rows[a] = merged
+        nearest[a] = min[merged]
+        members[a] = concat[members[a], members[b]]
+        left = push[rest, a]
     labels = for i in range[n]
         0
-    for g in range[len[groups]]
-        for i in groups[g]
+    for g in range[len[left]]
+        for i in members[left[g]]
             labels[i] = g
     return Merged[labels]
 
@@ -77,3 +99,32 @@ test merges_the_near_ones[]
     assert[len[fit[x, 1, 'single'].labels] eq 5]
     assert[not fit[x, 2, 'median'].ok]
     assert[not fit[x, 9, 'single'].ok]
+
+--- twelve samples the three linkages part differently, as scikit-learn
+--- 1.9.1's `AgglomerativeClustering` parts them (it numbers the clusters
+--- otherwise)
+test parts_as_each_linkage_says[]
+    x = [[6.7, 4.3], [5.2, 9.8], [1.8, 7.5], [0.3, 0.5], [3.5, 6.9], [9.4, 1.7], [4.1, 8.4], [0.6, 9.5], [0.1, 2.7], [6.5, 3.8], [0.7, 5.4], [1.0, 0.5]]
+    assert[first_seen[fit[x, 2, 'single'].labels] eq [0, 1, 1, 1, 1, 0, 1, 1, 1, 0, 1, 1]]
+    assert[first_seen[fit[x, 4, 'single'].labels] eq [0, 1, 1, 2, 1, 3, 1, 1, 2, 0, 1, 2]]
+    assert[first_seen[fit[x, 2, 'complete'].labels] eq [0, 1, 1, 0, 1, 0, 1, 1, 0, 0, 1, 0]]
+    assert[first_seen[fit[x, 4, 'complete'].labels] eq [0, 1, 2, 3, 1, 0, 1, 2, 3, 0, 2, 3]]
+    assert[first_seen[fit[x, 2, 'average'].labels] eq [0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1]]
+    assert[first_seen[fit[x, 4, 'average'].labels] eq [0, 1, 1, 2, 1, 0, 1, 1, 2, 0, 3, 2]]
+    --- samples as near as each other: the first pair is merged first
+    assert[fit[[[0.0], [1.0], [2.0], [3.0]], 3, 'average'].labels eq [2, 2, 0, 1]]
+    assert[not fit[[[0.0, 1.0], [nan, 2.0]], 1, 'single'].ok]
+
+--- labels numbered in the order they come
+fn first_seen[labels]
+    seen = []
+    for l in labels
+        if l not in seen
+            seen = push[seen, l]
+    out = for l in labels
+        n = 0
+        for i in range[len[seen]]
+            if seen[i] eq l
+                n = i
+        n
+    return out
