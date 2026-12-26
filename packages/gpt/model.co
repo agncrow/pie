@@ -7,8 +7,8 @@
 --- then a final norm (transformer.ln_f) and the logits through lm_head,
 --- whose weight is wte's. Every parameter is one flat theta, laid as nn
 --- lays a module (each module's parts in the order of their names): a
---- nanoGPT checkpoint loads by its names (`load`, the tied lm_head.weight
---- read as wte's), `grad` differentiates the loss over theta, and an
+--- nanoGPT checkpoint loads by its names (`load`; lm_head.weight and wte's
+--- are one tensor), `grad` differentiates the loss over theta, and an
 --- nn.optim optimizer steps it (`configure_optimizers`, nanoGPT's AdamW).
 --- A model is made in training, as a torch module is; in training with a
 --- dropout, a forward pass reads the noise `dropout_noise` draws for it from
@@ -178,9 +178,15 @@ fn _made_linear[g, ins, outs, bias]
     return rng.uniform[d.generator, outs, -bound, bound].generator
 
 --- load[net, state]: theta from a nanoGPT checkpoint's state, by name
---- (nn.from_state: lm_head.weight, wte's, is not read)
+--- (nn.from_state). The embedding's weight and lm_head's are one tensor:
+--- wte's name is read, and lm_head's where the checkpoint has that one
+--- alone, as safetensors' save_model writes it (a file keeps no tensor
+--- twice)
 fn load[net, state]
-    return nn.from_state[net.layers, state]
+    held = state
+    if 'transformer.wte.weight' not in held and 'lm_head.weight' in held
+        held['transformer.wte.weight'] = held['lm_head.weight']
+    return nn.from_state[net.layers, held]
 
 --- state[net, theta]: the parameters by name as nanoGPT's state_dict lays
 --- them, lm_head.weight beside wte's
@@ -196,6 +202,16 @@ fn state[net, theta]
 --- vocab_size]`; in training with a dropout, its dropouts read the noise
 --- dropout_noise draws for idx
 fn logits[net, theta, idx, noise = -1.0]
+    rows = _lm_head[net, theta, _stream[net, theta, idx, noise]]
+    return m.reshape[rows, idx.shape[0], idx.shape[1], net.config.vocab_size]
+
+--- lm_head over rows `[N, C]`: its weight is wte's
+fn _lm_head[net, theta, rows]
+    return F.linear[rows, nn.param[net.layers, theta, 'transformer.wte.weight']]
+
+--- the stream after ln_f, each position a row `[B · T, C]`, as nn's linear
+--- layers run
+fn _stream[net, theta, idx, noise]
     c = net.config
     d = idx.shape
     if len[d] ne 2
@@ -218,11 +234,7 @@ fn logits[net, theta, idx, noise = -1.0]
     for block in nn.part[tr, 'h'].parts
         x = _block[block, theta, x, c, _piece[drops, at, per]]
         at = at + per
-    x = nn.forward[nn.part[tr, 'ln_f'], theta, x]
-    --- lm_head: its weight is wte's (each position a row, as nn's linear
-    --- layers run)
-    rows = F.linear[m.reshape[x, b * t, e], nn.param[net.layers, theta, 'transformer.wte.weight']]
-    return m.reshape[rows, b, t, c.vocab_size]
+    return m.reshape[nn.forward[nn.part[tr, 'ln_f'], theta, x], b * t, e]
 
 --- loss[net, theta, idx, targets, noise]: the mean cross-entropy of every
 --- position's logits against its target, targets of idx's shape
@@ -299,10 +311,10 @@ struct Generated [idx, generator]
 --- generate[net, theta, idx, max_new_tokens, g, temperature, top_k]: idx
 --- `[B, T]` continued by max_new_tokens ids, as nanoGPT's generate draws
 --- them: each step reads the last block_size ids of each sequence (a model
---- in training draws its dropouts' noise for them first), divides the last
---- position's logits by the temperature, keeps the top_k largest (all
---- where top_k is 0) and draws the next id from their softmax by
---- torch.multinomial from the generator g (`Generated`)
+--- in training draws its dropouts' noise for them first), runs lm_head on
+--- the last position alone, divides its logits by the temperature, keeps
+--- the top_k largest (all where top_k is 0) and draws the next id from
+--- their softmax by torch.multinomial from the generator g (`Generated`)
 fn generate[net, theta, idx, max_new_tokens, g, temperature = 1.0, top_k = 0]
     out = idx
     at = g
@@ -317,11 +329,14 @@ fn generate[net, theta, idx, max_new_tokens, g, temperature = 1.0, top_k = 0]
         w = cond.shape[1]
         noisy = dropout_noise[net, at, n, w]
         at = noisy.generator
-        z = logits[net, theta, cond, noise = noisy.values]
-        rows = m.reshape[z, n * w, v]
+        x = _stream[net, theta, cond, noisy.values]
+        lasts = []
+        for b in range[n]
+            lasts = push[lasts, float[b * w + w - 1]]
+        rows = m.reshape[_lm_head[net, theta, F.embedding[m.tensor[lasts], x]], n, v]
         nexts = []
         for b in range[n]
-            last = rows[b * w + w - 1] / temperature
+            last = rows[b] / temperature
             if top_k gt 0
                 last = _top_k[last, min[top_k, v]]
             drawn = rng.multinomial[at, F.softmax[last, 0], 1]
@@ -382,3 +397,17 @@ test the_parameters_have_nanogpts_names_and_shapes[]
     abs[loss[net, theta, x, y] - ln[59.0]] lt 0.2
     with_bias = gpt[config[block_size = 8, vocab_size = 11, n_layer = 1, n_head = 4, n_embd = 8]]
     len[nn.named[with_bias.layers]] eq 16
+
+--- a checkpoint that keeps the tied weight under lm_head's name alone
+--- (safetensors' save_model) loads as the one that keeps wte's
+test a_tied_weight_is_read_under_either_name[]
+    net = gpt[config[block_size = 4, vocab_size = 5, n_layer = 1, n_head = 1, n_embd = 4]]
+    theta = parameters[net, rng.manual_seed[3]].values
+    whole = state[net, theta]
+    tied = map[]
+    for name in keys[whole]
+        if name ne 'transformer.wte.weight'
+            tied[name] = whole[name]
+    'transformer.wte.weight' in tied eq false
+    m.max[m.abs[load[net, tied] - theta]] eq 0.0
+    m.max[m.abs[load[net, whole] - theta]] eq 0.0

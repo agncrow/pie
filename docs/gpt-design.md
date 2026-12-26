@@ -44,9 +44,10 @@ by the forward function the program writes. The state's names are
 nanoGPT's — `transformer.h.0.attn.c_attn.weight`, `transformer.ln_f.weight`,
 … — and `lm_head.weight` is `transformer.wte.weight`, as nanoGPT ties them:
 the model holds the one tensor, `state` writes it under both names, and
-`load` reads wte's (nn.from_state reads the names the model has and passes
-over the others). The reference's checkpoint leaves `lm_head.weight` out,
-since safetensors keeps no tensor twice.
+`load` reads wte's, or lm_head's where a checkpoint has that name alone
+(nn.from_state reads the names the model has and passes over the others).
+A safetensors file keeps no tensor twice: the reference's checkpoint leaves
+`lm_head.weight` out, and safetensors' own `save_model` leaves wte's out.
 
 The forward pass is a function the program writes, as nanoGPT's `forward`
 is: `logits` adds `wte(idx)` and `wpe(arange(t))`, drops them, runs each
@@ -94,8 +95,9 @@ o = optim.step[o, grad[batch_loss][net, o.theta, b]]
 ```
 
 the batch a record, so `grad` answers theta's gradient alone. `generate`
-crops to the last block_size ids, divides the last position's logits by
-the temperature, sets those below the k-th largest to −∞, and draws from
+crops to the last block_size ids, runs lm_head on the last position alone,
+divides its logits by the temperature, sets those below the k-th largest
+to −∞, and draws from
 the softmax by `torch.multinomial` (nn.rng's: an exponential for each
 number, the largest ratio drawn), one draw per sequence in order.
 

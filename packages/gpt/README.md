@@ -15,8 +15,9 @@ loss over the model's one parameter vector, and nanoGPT's AdamW
 written again, PyTorch in float64, no dropout): the weights drawn from seed
 1337, each within two units in its last place; the logits and the loss at
 the reference's own weights, read from its safetensors checkpoint; twenty
-steps of SGD; fifty ids generate draws at temperature 0.8 and top-k 10; and
-twenty steps of AdamW on batches get_batch draws — numbers to 1e-9
+steps of SGD; fifty ids generate draws at temperature 0.8 and top-k 10;
+twenty steps of AdamW on batches get_batch draws; and, with a dropout of
+0.2, five steps in training and ten ids generated there — numbers to 1e-9
 relative, the tokens and the ids exactly. Each answers the same in
 `crow run -i` and `crow run`.
 
@@ -46,15 +47,22 @@ made = model.generate[net, fitted.opt.theta, prompt, 100, rng.manual_seed[42], t
   defaults), `gpt[config]` (the modules), `parameters[net, g]` (the numbers
   `GPT(config)` draws from a torch generator), `load[net, state]` and
   `state[net, theta]` (a checkpoint by nanoGPT's names, `lm_head.weight`
-  tied to `transformer.wte.weight`), `logits[net, theta, idx]`,
-  `loss[net, theta, idx, targets]`, `generate[net, theta, idx,
-  max_new_tokens, g, temperature, top_k]`, `configure_optimizers[net, theta,
-  weight_decay, learning_rate, beta1, beta2]`.
+  tied to `transformer.wte.weight`: either name is read), `logits[net,
+  theta, idx, noise]`, `loss[net, theta, idx, targets, noise]`,
+  `generate[net, theta, idx, max_new_tokens, g, temperature, top_k]`,
+  `configure_optimizers[net, theta, weight_decay, learning_rate, beta1,
+  beta2]`. A model is made in training: with a dropout, `logits` and `loss`
+  read the `noise` that `dropout_noise[net, g, b, t]` draws for a pass, and
+  `eval[net]` answers the model that draws none (`train[net]` the one that
+  does).
 - `train.co` — nanoGPT's `train.py`: `get_batch[ids, g, batch_size,
   block_size]`, `in_order[ids, i, block_size]`, `batch_loss[net, theta,
-  batch]`, `fit[net, opt, ids, steps]` (the blocks in order) and
+  batch]`, `fit[net, opt, ids, steps, g]` (the blocks in order) and
   `fit_batches[net, opt, ids, steps, batch_size, g]`, each answering the
-  losses and the optimizer after the last step.
+  losses, the optimizer after the last step and the generator past every
+  draw. A step is the loss, its gradient and the optimizer's: train.py's
+  learning-rate schedule, gradient accumulation and clipping are the
+  program's to write (`nn.lr_scheduler`, `nn.clip_grad_norm`).
 - `example.co` — nanoGPT's shakespeare_char run, made small: four hundred
   steps of AdamW on batches of eight blocks, then a hundred characters
   continued from the text's first line.

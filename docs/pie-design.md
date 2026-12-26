@@ -37,6 +37,7 @@ did.
 | `optimize` | scalar and multivariate minimisers, roots | scipy.optimize |
 | `symbolic` | symbolic regression | PySR |
 | `gpt` | nanoGPT's model and training, on nn (docs/gpt-design.md) | nanoGPT in PyTorch |
+| `bert` | BERT's WordPiece tokenizer and encoder, a pretrained checkpoint read from its folder | Hugging Face's transformers and tokenizers |
 | `graph` | graphs, paths, ranks | networkx |
 | `retrieval` | TF-IDF, BM25 | scikit-learn, rank_bm25 |
 | `vectors` | an exact vector index | faiss |
@@ -304,8 +305,8 @@ do.
 
 ## Held to PyTorch
 
-Each package's `reference/reference.py` runs PyTorch in float64 on fixed
-inputs and writes what pie is held to (`reference/expected/`); `held.co`
-compares. The references run under the virtual environment named by
-`PIE_PYTHON` (`~/.venvs/gpt/bin/python`, torch 2.8, by default); the
+The scripts of a package's `reference/` run PyTorch in float64 (or the
+library the package follows) on fixed inputs and write what pie is held to
+(`reference/expected/`); its `held*.co` compare. Each script's head says
+what it runs under (torch 2.8, in `~/.venvs/gpt`, for nn and gpt); the
 expected files are committed, so the tests need no Python.

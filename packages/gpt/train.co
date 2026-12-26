@@ -32,8 +32,11 @@ fn get_batch[ids, g, batch_size, block_size]
     return Drawn[Batch[m.tensor[xs], m.tensor[ys], m.zeros[0]], d.generator]
 
 --- in_order[ids, i, block_size]: the i-th block of ids, alone in its batch
+--- (the first is 0; a block is followed by an id, its last target)
 fn in_order[ids, i, block_size]
     at = i * block_size
+    if i lt 0 or at + block_size + 1 gt len[ids]
+        halt['block `i` of `block_size` ids and the id after it is not in a text of `len[ids]`']
     return Batch[m.tensor[[slice[ids, at, at + block_size]]], m.tensor[[slice[ids, at + 1, at + block_size + 1]]], m.zeros[0]]
 
 --- batch_loss[net, theta, batch]: the model's loss on the batch, its
@@ -43,7 +46,8 @@ fn batch_loss[net, theta, batch]
     return model.loss[net, theta, batch.x, batch.y, noise = batch.noise]
 
 --- fit[net, opt, ids, steps, g]: `steps` steps over the blocks of ids in
---- order, each block's dropouts drawn from g
+--- order (the text has to hold that many, each with the id after it), each
+--- block's dropouts drawn from g
 fn fit[net, opt, ids, steps, g]
     t = net.config.block_size
     losses = []
