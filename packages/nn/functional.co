@@ -1149,9 +1149,14 @@ fn lp_pool_flat[v, planes, sizes, norm_type, kernel, stride, ceil_mode, what]
         powered = v .* v
     out = avg_pool_flat[powered, planes, sizes, kernel, stride, windows.each[0, len[sizes], what], ceil_mode, true, 0, what]
     kept = sign[out] .* relu[abs[out]] * float[shapes.product[kernel]]
+    --- a window whose sum is 0 passes no gradient on, as in PyTorch, where
+    --- the root's slope is ∞: the root there is taken of 1, and not kept
+    some = kept ne 0.0
+    held = where[some, kept, math.ones[len[kept]]]
+    root = held .^ (1.0 / p)
     if p eq 2.0
-        return sqrt[kept]
-    return kept .^ (1.0 / p)
+        root = sqrt[held]
+    return where[some, root, math.zeros[len[kept]] .^ (1.0 / p)]
 
 --- pad[x, widths, mode, value]: x with numbers added before and after its
 --- last axes (F.pad): widths names them from the last axis — before and

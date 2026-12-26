@@ -41,12 +41,12 @@ import torch.nn.functional as F
 
 torch.set_default_dtype(torch.float64)
 HERE = os.path.dirname(os.path.abspath(__file__))
-rng = np.random.default_rng(20261226)
 inputs = {}
 
 
 def given(name, *dims):
-    inputs[name] = torch.tensor(np.round(rng.normal(0.0, 1.0, dims), 4))
+    """a normal input, drawn by its name, so another input moves none"""
+    inputs[name] = torch.tensor(np.round(np.random.default_rng(list(name.encode())).normal(0.0, 1.0, dims), 4))
 
 
 def weights(n):
@@ -164,6 +164,13 @@ case('nearest_exact_plane_by_size', lambda x: F.interpolate(x, (1, 41), mode='ne
 case('nearest_large_plane_by_size', lambda x: F.interpolate(x, (1, 141)), ['plane3'], 0)
 case('nearest_exact_large_plane_by_size', lambda x: F.interpolate(x, (1, 141), mode='nearest-exact'), ['plane2'], 0)
 case('nearest_volume_kept', lambda x: F.interpolate(x, scale_factor=1.05), ['volume2'], 0)
+
+# power-average pooling where a window's powers sum to 0: no gradient
+inputs['holes'] = torch.tensor([[[0.0, 0.0, 1.5, -0.5, 0.0, 0.25, 1.0, -1.0]]])
+inputs['plane_of_holes'] = torch.tensor([[[[0.0, 0.0, 2.0, 0.5], [0.0, 0.0, 0.0, 1.0]]]])
+for name, p in [('2', 2.0), ('3', 3.0), ('1', 1.0), ('inf', inf)]:
+    case('lp_pool_of_zeros_' + name, lambda x, p=p: F.lp_pool1d(x, p, 2), ['holes'])
+case('lp_pool2d_of_zeros', lambda x: F.lp_pool2d(x, 2.0, 2), ['plane_of_holes'])
 
 rows = []
 for name, fn, names, wrt, within in cases:

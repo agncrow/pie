@@ -10,6 +10,9 @@ use nn
 use rng
 use shapes, held_rows
 
+--- the sizes of a case's two inputs
+struct Dims [x, y]
+
 --- the layer of each case, made as the reference makes PyTorch's
 fn layer_of[name]
     if name eq 'encoder_layer'
@@ -21,29 +24,28 @@ fn layer_of[name]
     halt['no layer case `name`']
 
 --- a case's value, its numbers flat
-fn valued[name, layer, dx, dy, theta, x, y, noise]
-    a = shapes.laid[x, dx]
-    b = shapes.laid[y, dy]
+fn valued[name, layer, d, theta, x, y, noise]
+    a = shapes.laid[x, d.x]
+    b = shapes.laid[y, d.y]
     if name eq 'encoder_layer'
         return math.flatten[nn.encode[layer, theta, a, noise = noise]]
     if name eq 'decoder_layer'
         return math.flatten[nn.decode[layer, theta, a, b, noise = noise]]
     return math.flatten[nn.transform[layer, theta, a, b, noise = noise]]
 
-fn summed[name, layer, dx, dy, theta, x, y, noise, c]
-    return sum[valued[name, layer, dx, dy, theta, x, y, noise] .* c]
+fn summed[name, layer, d, theta, x, y, noise, c]
+    return sum[valued[name, layer, d, theta, x, y, noise] .* c]
 
 --- a case's row: its value, then the gradient of its parameters and of
 --- each input, the dropouts drawn after the parameters
 fn row_of[name, listed, given, seeded]
     layer = layer_of[name]
     ins = held_rows.named_inputs[listed, given]
-    x = ins[0]
-    y = ins[1]
+    d = Dims[ins[0].dims, ins[1].dims]
     drawn = nn.parameters[layer, rng.manual_seed[seeded]]
-    noise = nn.dropout_noise[layer, drawn.generator, shapes.laid[x.values, x.dims], shapes.laid[y.values, y.dims]].values
-    value = valued[name, layer, x.dims, y.dims, drawn.values, x.values, y.values, noise]
-    gs = grad[summed][name, layer, x.dims, y.dims, drawn.values, x.values, y.values, noise, held_rows.weights_for[len[value]]]
+    noise = nn.dropout_noise[layer, drawn.generator, shapes.laid[ins[0].values, d.x], shapes.laid[ins[1].values, d.y]].values
+    value = valued[name, layer, d, drawn.values, ins[0].values, ins[1].values, noise]
+    gs = grad[summed][name, layer, d, drawn.values, ins[0].values, ins[1].values, noise, held_rows.weights_for[len[value]]]
     row = concat[concat[value, math.flatten[gs[0]]], math.flatten[gs[1]]]
     if split[listed, ' '][1] eq 'none'
         return row

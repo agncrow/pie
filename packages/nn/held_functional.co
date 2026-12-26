@@ -50,6 +50,16 @@ fn applied[name, d, x1, x2, x3, x4]
         return math.flatten[F.interpolate[a, [1, 141]]]
     if name eq 'nearest_exact_large_plane_by_size'
         return math.flatten[F.interpolate[a, [1, 141], mode = 'nearest-exact']]
+    if name eq 'lp_pool_of_zeros_2'
+        return math.flatten[F.lp_pool1d[a, 2.0, 2]]
+    if name eq 'lp_pool_of_zeros_3'
+        return math.flatten[F.lp_pool1d[a, 3.0, 2]]
+    if name eq 'lp_pool_of_zeros_1'
+        return math.flatten[F.lp_pool1d[a, 1.0, 2]]
+    if name eq 'lp_pool_of_zeros_inf'
+        return math.flatten[F.lp_pool1d[a, inf, 2]]
+    if name eq 'lp_pool2d_of_zeros'
+        return math.flatten[F.lp_pool2d[a, 2.0, 2]]
     halt['no case `name`']
 
 --- a case's value summed with the weights, which grad differentiates
@@ -83,7 +93,7 @@ fn disagreements[]
 --- the calls PyTorch refuses that pie answers, or stops on with other
 --- words than the case holds. A refusal stops the program, so each call is
 --- a program of its own, run by the crow that CROW names (`crow` unless
---- set), eight at a time
+--- set), two at a time
 fn unrefused[]
     cases = frame.load['packages/nn/reference/expected/fn_refusals.csv']
     crow = env['CROW', 'crow']
@@ -91,7 +101,7 @@ fn unrefused[]
     made = mkdir[folder]
     for i in range[len[cases]]
         kept = write['`folder`/`str[cases.case[i]]`.co', 'use math\nuse nn.functional as F\nlog[`str[cases.call[i]]`]\n']
-    ran = shell['ls `folder`/*.co | xargs -P 8 -n 1 sh -c \'`crow` run -i "$0" > "$0.said" 2>&1; echo "status $?" >> "$0.said"\'']
+    ran = shell['ls `folder`/*.co | xargs -P 2 -n 1 sh -c \'`crow` run -i "$0" > "$0.said" 2>&1; echo "status $?" >> "$0.said"\'']
     out = []
     for i in range[len[cases]]
         name = str[cases.case[i]]
