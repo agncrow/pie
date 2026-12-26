@@ -748,7 +748,10 @@ fn _numbers[theta, at, n]
 --- hand on — a flatten, an embedding — and one copy of a function holds
 --- one rank, so each layer lays the numbers in the rank it computes at, as
 --- PyTorch's kernels view a tensor's storage. In training, the dropouts
---- read the step's noise (nn.dropout_noise)
+--- read the step's noise (nn.dropout_noise). The answer has the sizes the
+--- model ends with, but no type states its rank: lay it in them
+--- (`reshape[y, n, k]`) before indexing it, comparing it or handing it to
+--- an activation
 fn forward[layer, theta, x, noise = -1.0]
     dims = x.shape
     return shapes.laid[_run[layer, theta, m.flatten[x], dims, _noise_for[layer, dims, [0], noise]], _after[layer, dims]]
@@ -2272,7 +2275,8 @@ fn clip_grad_value[g, clip_value]
     return m.clip[g, -float[clip_value], float[clip_value]]
 
 --- state[model, theta]: each parameter by its name, laid in its sizes
---- (PyTorch's state_dict, the buffers aside)
+--- (PyTorch's state_dict, the buffers aside: a batch norm's running mean
+--- and variance are the model's own, not theta's, and are not in it)
 fn state[model, theta]
     out = map[]
     for p in named[model]
@@ -2282,7 +2286,10 @@ fn state[model, theta]
 --- from_state[model, given]: theta from parameters by name, as PyTorch's
 --- load_state_dict reads them: each named one present, laid in its sizes
 --- (or a vector of its numbers in order). A name the model does not have
---- is passed over, as load_state_dict with strict = False passes it
+--- is passed over, as load_state_dict with strict = False passes it. So is
+--- a batch norm's `running_mean` or `running_var`, which theta does not
+--- hold: a model read so runs nn.eval on a mean of 0 and a variance of 1
+--- until nn.tracked moves them
 fn from_state[model, given]
     out = m.zeros[0]
     for p in named[model]

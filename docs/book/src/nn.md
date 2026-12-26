@@ -95,6 +95,33 @@ After `torch.manual_seed(0)` in float64, PyTorch's
 these numbers: its first weight is 0.542770 and its last bias is the one
 shown, to the last digit. `nn.named` is `named_parameters`, `nn.state` the
 state dict by PyTorch's names, and `nn.from_state` lays a state dict's tensors back into theta.
+
+What `nn.forward` answers has the sizes the model ends with, but its rank
+is in no type, since a model's layers may change it. Lay it in its sizes
+with `reshape` before an activation, an index or a comparison reads it.
+Here the same model scores two classes:
+
+```crow
+use math
+use nn
+use nn.functional as F
+use nn.rng
+
+model = nn.sequential[[nn.linear[3, 4], nn.relu[], nn.linear[4, 2]]]
+theta = nn.parameters[model, rng.manual_seed[0]].values
+x = tensor[[[1.0, 2.0, 3.0], [0.0, -1.0, 0.5]]]
+scores = reshape[nn.forward[model, theta, x], 2, 2]
+log[F.softmax[scores, 1]]
+log[fmt[F.cross_entropy[scores, [1.0, 0.0]], decimals = 6]]
+```
+
+```text
+[[0.24601981111522175, 0.7539801888847784], [0.42825998572984464, 0.5717400142701555]]
+0.565207
+```
+
+The classes a loss reads are whole numbers, one for each row.
+
 A model whose forward pass is code — a residual stream, a weight two
 layers share — is `nn.module[map[…]]` (PyTorch's `ModuleDict`) or
 `nn.module_list[[…]]`, run by a function the program writes, each part
@@ -281,6 +308,9 @@ PyTorch's does.
 `nn.safetensors` writes the bytes Hugging Face's `safetensors.torch`
 writes, and reads every file it writes; with `nn.state` and
 `nn.from_state`, a model PyTorch trained runs in pie on its own weights.
+A batch norm's running mean and variance are not weights: neither of the
+two carries them, and a model read from a file evaluates on a mean of 0
+and a variance of 1 until `nn.tracked` moves them.
 `save_file` and `load_file` do the same through a file. The 308 bytes are
 those `safetensors.torch.save` writes of the same state dict in float32.
 
