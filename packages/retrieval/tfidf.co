@@ -3,13 +3,17 @@
 use math
 use words
 
---- The smoothed idf of each word of the vocabulary: ln[(1 + n) / (1 + df)] + 1
+--- The smoothed idf of each word of the vocabulary: ln[(1 + n) / (1 + df)] + 1,
+--- df 0 for a word of the vocabulary no document holds
 fn idf[docs, vocabulary]
     n = float[len[docs]]
     df = words.frequencies[docs]
     out = []
     for w in vocabulary
-        out = push[out, ln[(1.0 + n) / (1.0 + float[df[w]])] + 1.0]
+        held = 0
+        if w in df
+            held = df[w]
+        out = push[out, ln[(1.0 + n) / (1.0 + float[held])] + 1.0]
     return out
 
 --- A text's weights over the vocabulary, as the reference transforms a
@@ -28,8 +32,14 @@ fn weights[toks, vocabulary, idfs]
 --- at once: the same weights, each row's squares summed in the order the
 --- corpus first met its words — the reference sorts a row's cells by the
 --- index a word had before the vocabulary was sorted, and sums in that
---- order — with the same fused multiply-add
+--- order — with the same fused multiply-add. A vocabulary that is not the
+--- documents' own (words.vocab's) is one given, which the reference leaves
+--- in its order: each row is `weights`'
 fn rows[docs, vocabulary, idfs]
+    if vocabulary ne words.vocab[docs]
+        given = for d in docs
+            weights[d, vocabulary, idfs]
+        return given
     at = map[]
     for i in range[len[vocabulary]]
         at = set[at, vocabulary[i], i]

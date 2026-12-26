@@ -4,17 +4,25 @@
 use math
 use words
 
-struct Index [docs, lens, avgdl, idf, k1, b]
+--- the index: how often each document holds each of its words, the
+--- documents' lengths and their average, each word's idf, and the two
+--- constants
+struct Index [counts, lens, avgdl, idf, k1, b]
 
---- The index of tokenised documents
+--- The index of tokenised documents; of none, or of documents of nothing,
+--- one that scores every query 0
 fn build[docs]
     lens = []
     total = 0
     for d in docs
         lens = push[lens, len[d]]
         total = total + len[d]
+    held = for d in docs
+        words.counts[d]
     n = len[docs]
-    avgdl = float[total] / float[n]
+    avgdl = 0.0
+    if n gt 0
+        avgdl = float[total] / float[n]
     df = words.frequencies[docs]
     --- the idf of each word, the average over the words in the order
     --- first seen (the reference sums them so), and a negative one
@@ -29,43 +37,29 @@ fn build[docs]
         total_idf = total_idf + v
         if v lt 0.0
             negatives = push[negatives, w]
-    eps = 0.25 * (total_idf / float[len[order]])
     for w in negatives
-        idf = set[idf, w, eps]
-    return Index[docs, lens, avgdl, idf, 1.5, 0.75]
+        idf = set[idf, w, 0.25 * (total_idf / float[len[order]])]
+    return Index[held, lens, avgdl, idf, 1.5, 0.75]
 
 --- The score of a tokenised query against every document, in the
---- reference's order of operations, word by word
+--- reference's order of operations, word by word; a word a document does
+--- not hold adds 0 to its score
 fn scores[ix, query]
     out = []
-    for i in range[len[ix.docs]]
-        c = words.counts[ix.docs[i]]
+    for i in range[len[ix.counts]]
+        c = ix.counts[i]
         dl = float[ix.lens[i]]
         s = 0.0
         for q in query
-            f = 0.0
             if q in c
                 f = float[c[q]]
-            w = 0.0
-            if q in ix.idf
-                w = ix.idf[q]
-            s = s + w * ((f * (ix.k1 + 1.0)) / (f + ix.k1 * ((1.0 - ix.b) + (ix.b * dl) / ix.avgdl)))
+                s = s + ix.idf[q] * ((f * (ix.k1 + 1.0)) / (f + ix.k1 * ((1.0 - ix.b) + (ix.b * dl) / ix.avgdl)))
         out = push[out, s]
     return out
 
 --- The n best documents by score, an earlier document first between equals
 fn top[vals, n]
-    taken = map[]
-    out = []
-    for k in range[min[n, len[vals]]]
-        best = -1
-        for i in range[len[vals]]
-            if str[i] not in taken
-                if best lt 0
-                    best = i
-                else
-                    if vals[i] gt vals[best]
-                        best = i
-        taken = set[taken, str[best], 1]
-        out = push[out, best]
-    return out
+    if len[vals] eq 0
+        return slice[[0], 0, 0]
+    order = argsort[0.0 - tensor[vals]]
+    return slice[order, 0, max[0, min[n, len[vals]]]]

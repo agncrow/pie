@@ -1,9 +1,8 @@
 --- Words out of text, as scikit-learn's default tokenizer reads them: the
---- text lowered, and a word is two or more word characters — letters,
---- digits or an underscore; everything else separates. (A letter beyond
---- ASCII separates here, where the reference keeps it.)
+--- text lowered, and a word is two or more word characters — letters and
+--- numbers of any script, or an underscore; everything else separates
 fn tokens[text]
-    spaced = sub[lower[text], '[^a-z0-9_]+', ' ']
+    spaced = sub[lower[text], '[^\p{L}\p{N}_]+', ' ']
     out = []
     for w in split[spaced, ' ']
         if len[w] gte 2

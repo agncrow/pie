@@ -11,7 +11,7 @@ compute for a corpus of twenty-four documents and eight queries, and
 `held.co` holds the package to it.
 
 ```
-deps = map[retrieval = 'github.com/agncrow/crow/packages/retrieval@main']
+deps = map[retrieval = 'github.com/agncrow/pie/packages/retrieval@v0.1.0']
 ```
 
 `crow install` checks the package out into `crow_modules/retrieval`, and
@@ -25,14 +25,17 @@ use retrieval.words, retrieval.tfidf, retrieval.bm25
 ## The parts
 
 `words` — `tokens[text]` is the lowered text's runs of two or more
-letters, digits or underscores (scikit-learn's `(?u)\b\w\w+\b`; a letter
-beyond ASCII separates here where the reference keeps it); `counts[toks]`
+letters, numbers or underscores, of any script (scikit-learn's
+`(?u)\b\w\w+\b`); `counts[toks]`
 a map from each word to how often it occurs; `vocab[docs]` every word of
 the tokenised documents, once, sorted; `first_seen[docs]` the same in the
 order first met; `frequencies[docs]` in how many documents each occurs.
 
 `tfidf` — `idf[docs, vocabulary]` the smoothed idf of each word,
-`ln[(1 + n) / (1 + df)] + 1`; `rows[docs, vocabulary, idfs]` the fitted
+`ln[(1 + n) / (1 + df)] + 1` (the vocabulary may be one of your own, as
+`TfidfVectorizer(vocabulary=…)` takes it: a word no document holds has a
+df of 0, and a document's word it lacks counts for nothing);
+`rows[docs, vocabulary, idfs]` the fitted
 documents' rows over the vocabulary, each count times its idf, each row
 divided by the root of its sum of squares; `weights[toks, vocabulary,
 idfs]` one row for a text transformed afterwards, a query; `cosine[a, b]`
@@ -44,8 +47,9 @@ cells by the index a word had before the vocabulary was sorted). Summed
 plainly, or in the other order, a third of the weights differed in the
 last digit.
 
-`bm25` — `build[docs]` the index: the documents, their lengths, the
-average length, and each word's idf, `ln[n - df + 0.5] - ln[df + 0.5]`,
+`bm25` — `build[docs]` the index: each document's words counted, the
+documents' lengths, the average length, and each word's idf,
+`ln[n - df + 0.5] - ln[df + 0.5]`,
 a negative one replaced by 0.25 times the average (summed in the order
 first seen, as the reference sums it); `scores[index, query]` a tokenised
 query's score against every document, word by word in the reference's
