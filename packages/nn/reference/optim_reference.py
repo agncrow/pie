@@ -146,6 +146,22 @@ with open(os.path.join(HERE, 'expected/optim.csv'), 'w', newline='') as f:
     w.writerow(['case', 'groups'])
     w.writerows(listed)
 
+# ASGD's averaged theta, its state `ax`, after each step, of theta in one
+# group and of theta scattered, whose last three numbers no group holds
+for name, kind in (('ax', 'one'), ('ax_scattered', 'scattered')):
+    ps, given = groups_of(kind)
+    opt = O.ASGD(given, lr=0.05, lambd=0.001, alpha=0.5, t0=3, weight_decay=0.01)
+    row = []
+    for k in range(12):
+        g = field(torch.cat([p.detach() for p in ps]))
+        at = 0
+        for p in ps:
+            p.grad = g[at:at + p.numel()].clone()
+            at += p.numel()
+        opt.step()
+        row += torch.cat([opt.state[p]['ax'] if 'ax' in opt.state[p] else p.detach() for p in ps]).tolist()
+    write('expected/optim_%s.csv' % name, [row])
+
 # a gradient that holds NaN once: what the state keeps of it
 p = torch.tensor([1.0, 1.0])
 opt = O.Adamax([p], lr=0.1)

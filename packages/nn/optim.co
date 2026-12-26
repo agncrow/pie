@@ -210,14 +210,6 @@ fn hyper[opt, key]
         out = push[out, one.hyper[key]]
     return out
 
---- has_hyper[opt, key]: whether every group holds the hyperparameter (a
---- schedule's `initial_lr`, once one is attached)
-fn has_hyper[opt, key]
-    for one in opt.groups
-        if not (key in one.hyper)
-            return false
-    return true
-
 --- hyper_or[opt, key, other]: each group's hyperparameter, or its other
 --- where it holds none (a schedule's initial_lr, PyTorch's setdefault)
 fn hyper_or[opt, key, other]

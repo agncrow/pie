@@ -1,9 +1,11 @@
 --- nn.optim, nn.lr_scheduler and the gradient's clipping held to
 --- torch.optim and torch.nn.utils in both modes (held_optim.co's checks):
 --- 36 optimizers within 1e-12, 30 schedules exactly, over one group and
---- over three, 6 clippings within 1e-12, compiled as interpreted
+--- over three, 6 clippings and ASGD's averaged theta within 1e-12,
+--- compiled as interpreted
 use nn.held_optim
 log[held_optim.optim_disagreements[]]
 log[held_optim.sched_disagreements[]]
 log[held_optim.sched_groups_disagreements[]]
 log[held_optim.clip_disagreements[]]
+log[held_optim.averaged_gaps[]]
