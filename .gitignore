@@ -30,5 +30,5 @@ docs/book/crow-site/
 !**/.crow/baseline/**
 !**/.crow/fixtures/*.json
 !packages/bert/reference/data/*.txt
-!packages/bert/reference/data/tiny/*.json
+!packages/bert/reference/data/*/*.json
 !packages/bert/reference/expected/*.txt

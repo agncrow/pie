@@ -35,27 +35,31 @@ e = bert.sentence[net, b.ids, b.mask]                --- [texts, width], each of
 The tokenizer is BertTokenizerFast's: special pieces written in the text
 taken whole, control characters dropped, Chinese characters set apart,
 accents dropped and the text lowercased for an uncased vocabulary,
-punctuation split, then the longest pieces the vocabulary holds. Unicode's
-tables (`tables.co`: punctuation, whitespace, control characters,
-nonspacing marks, the canonical decompositions) are written from Python's
-`unicodedata` by `reference/reference.py`; Hangul's syllables are decomposed
-by rule.
+punctuation split, then the longest pieces the vocabulary holds. The tables
+of characters (`tables.co`: punctuation, whitespace, control characters,
+nonspacing marks, the canonical decompositions) are written by
+`reference/reference.py` from what Hugging Face's `tokenizers` does with
+each code point, so a character is read as the reference reads it, one
+newer than its Unicode among them; Hangul's syllables are decomposed by
+rule.
 
 `held.co` holds the package to `reference/reference.py`: the ids of
-seventeen sentences over bert-base-uncased's vocabulary, exactly (accents,
+twenty-one sentences over bert-base-uncased's vocabulary, exactly (accents,
 punctuation, Chinese, Korean, Greek and Cyrillic, special pieces, a word of
-120 letters), and a BertModel of two layers' hidden states and pooler output
-for a padded batch, to 1e-9. BAAI/bge-small-en-v1.5 (twelve layers, 384
-wide) read from its checkpoint answers PyTorch's vectors to 1e-7, the
-rounding of its float32 file.
+120 letters, line and paragraph separators, characters with no table), and a
+BertModel of two layers' hidden states and pooler output for a padded batch,
+to 1e-9. BAAI/bge-small-en-v1.5 (twelve layers, 384 wide) read from its
+checkpoint answers what PyTorch answers in float64 to 1e-14, and what it
+answers in the file's own float32 to 1e-7.
 
 What it does not do:
 
 - **Train the encoder.** Its numbers are the checkpoint's tensors by name,
   with no flat theta for an optimizer: it is read and run. A model that
   trains layers of its own over the encoder's vectors does that with `nn`.
-- **A capital sigma ending a word** lowercases to `σ`, as Crow's `lower`
-  answers, where the reference answers `ς` (one of the seventeen sentences
-  shows it).
+- **Run another model's checkpoint.** One whose `config.json` names a
+  `model_type` other than `bert`, an activation other than `gelu` or
+  positions other than absolute is refused: RoBERTa's tensors have BERT's
+  names and count their positions from elsewhere.
 - **Token types** other than the first, and the tokenizers of the models
   that are not BERT's (RoBERTa's byte-pair pieces, SentencePiece).

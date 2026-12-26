@@ -1,10 +1,12 @@
 --- The package held to Hugging Face (reference/reference.py): the ids
 --- BertTokenizerFast gives each of the reference's sentences over
 --- bert-base-uncased's vocabulary — accents, punctuation, Chinese and
---- Korean, special pieces written in the text, a word too long — exactly;
---- and, for a BertModel of two layers drawn from seed 0, the last hidden
---- states and the pooler's output of a padded batch of three sentences, to
---- 1e-9 (a matrix product's accumulation order is the BLAS's own).
+--- Korean, special pieces written in the text, a word too long, characters
+--- newer than its Unicode — and over a small one, exactly; and, for a
+--- BertModel of two layers drawn from seed 0, the last hidden states and
+--- the pooler's output of a padded batch of three sentences, to 1e-9 (a
+--- matrix product's accumulation order is the BLAS's own), and those of a
+--- checkpoint with the first checkpoints' names.
 use math
 use nn.safetensors
 use io
@@ -16,13 +18,11 @@ fn tokenizer[]
 fn apart[a, b]
     return math.max[math.abs[a - b]]
 
---- every sentence's ids are the reference's, but the one whose capital
---- sigma ends a word (the difference the package states)
-test the_ids_are_hugging_faces[]
-    tk = tokenizer[]
-    rows = io.lines['packages/bert/reference/expected/pieces.txt']
+--- how many of an expected file's sentences get the ids it gives them; one
+--- that does not is logged
+fn agreeing[tk, name]
+    rows = io.lines['packages/bert/reference/expected/`name`.txt']
     same = 0
-    other = 0
     for i in range[len[rows] / 2]
         text = str[json[rows[i * 2]]]
         want = [0]
@@ -32,10 +32,17 @@ test the_ids_are_hugging_faces[]
         if wordpiece.ids[tk, text] eq want
             same = same + 1
         else
-            other = other + 1
             log['differs:', text, wordpiece.ids[tk, text], want]
-    same eq 16
-    other eq 1
+    return same
+
+--- every sentence's ids are the reference's
+test the_ids_are_hugging_faces[]
+    agreeing[tokenizer[], 'pieces'] eq 21
+
+--- a vocabulary with a line of nothing, which counts, and no piece `none`
+test a_small_vocabulary_is_read_as_hugging_face_reads_it[]
+    tk = wordpiece.load['packages/bert/reference/data/small.txt'][0]
+    agreeing[tk, 'small'] eq 3
 
 test a_text_is_cleaned_cut_and_shown[]
     tk = tokenizer[]
@@ -69,3 +76,15 @@ test the_encoder_is_bertmodels[]
     e = main.sentence[net, b.ids, b.mask, pool = 'mean']
     e.shape eq [3, 16]
     math.abs[math.sum[e .* e] - 3.0] lt 0.000000001
+
+--- a checkpoint as the first ones were saved: `bert.` before each name, a
+--- norm's gamma and beta, no layer_norm_eps
+test a_first_checkpoint_is_read_by_its_names[]
+    net = main.load['packages/bert/reference/data/old']
+    want = safetensors.load_file['packages/bert/reference/expected/old.safetensors']
+    ids = math.reshape[want['ids'], 2, 5]
+    mask = math.reshape[want['mask'], 2, 5]
+    apart[math.flatten[main.hidden[net, ids, mask]], math.flatten[want['hidden']]] lt 0.000000001
+    apart[math.flatten[main.pooled[net, ids, mask]], math.flatten[want['pooled']]] lt 0.000000001
+    apart[math.flatten[main.sentence[net, ids, mask, unit = false]], math.flatten[want['first']]] lt 0.000000001
+    apart[math.flatten[main.sentence[net, ids, mask, pool = 'mean', unit = false]], math.flatten[want['mean']]] lt 0.000000001

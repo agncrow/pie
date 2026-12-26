@@ -19,9 +19,8 @@
 ---     tk = wordpiece.load['vocab.txt'][0]
 ---     wordpiece.ids[tk, 'Hello, world!']     --- [101, 7592, 1010, 2088, 999, 102]
 ---
---- Unicode's tables are bert.tables' (written from Python's unicodedata).
---- Where this differs from the reference: a capital sigma ending a word
---- lowercases to `σ`, as Crow's `lower` answers, where Rust's answers `ς`.
+--- The tables of characters are bert.tables', written from what the
+--- reference does with each one.
 use math as m
 use io, bits
 use tables
@@ -32,16 +31,16 @@ use tables
 struct Tokenizer [index, words, uncased, unk, cls, sep, pad, mask, puncts, blanks, ctrls, accents, decs, flat, ends]
 
 --- load[path, uncased]: the tokenizer of a vocabulary file, a piece a line
---- (a BERT model's vocab.txt), as the first item of a list
+--- (a BERT model's vocab.txt), as the first item of a list. A piece's id is
+--- its line, a line of nothing counted
 fn load[path, uncased = true]
-    index = map[none = -1]
+    index = map[]
     words = []
     for w in io.lines[path]
-        if w ne ''
-            index[w] = len[words]
-            words = push[words, w]
+        index[w] = len[words]
+        words = push[words, w]
     for s in ['[UNK]', '[CLS]', '[SEP]', '[PAD]', '[MASK]']
-        if index[s] lt 0
+        if s not in index
             halt['wordpiece: the vocabulary `path` has no `s`']
     return [Tokenizer[index, words, uncased, index['[UNK]'], index['[CLS]'], index['[SEP]'], index['[PAD]'], index['[MASK]'], tables.punctuation[], tables.spaces[], tables.controls[], tables.marks[], tables.decomposed[], tables.pieces[], tables.stops[]]]
 
@@ -74,11 +73,12 @@ fn _at[codes, c]
             hi = mid - 1
     return -1
 
---- a Chinese character: the CJK ideographs' blocks
+--- a Chinese character: the CJK ideographs' blocks as the reference lists
+--- them (its list starts extension E at U+2B920, not U+2B820)
 fn _cjk[c]
     if c lt 13312
         return false
-    return (c gte 19968 and c lte 40959) or (c gte 13312 and c lte 19903) or (c gte 131072 and c lte 173791) or (c gte 173824 and c lte 177983) or (c gte 177984 and c lte 178207) or (c gte 178208 and c lte 183983) or (c gte 63744 and c lte 64255) or (c gte 194560 and c lte 195103)
+    return (c gte 19968 and c lte 40959) or (c gte 13312 and c lte 19903) or (c gte 131072 and c lte 173791) or (c gte 173824 and c lte 177983) or (c gte 177984 and c lte 178207) or (c gte 178464 and c lte 183983) or (c gte 63744 and c lte 64255) or (c gte 194560 and c lte 195103)
 
 --- a character decomposed, its marks dropped
 fn _plain[tk, ch, c]
@@ -101,7 +101,9 @@ fn _plain[tk, ch, c]
     return join[out, '']
 
 --- cleaned[tk, text]: step 2, the text as the vocabulary's pieces are
---- written
+--- written. The reference lowercases character by character, so a capital
+--- sigma is `σ` wherever it stands, where `lower` of a text answers `ς`
+--- at a word's end
 fn cleaned[tk, text]
     out = ['']
     for ch in split[text, '']
@@ -128,7 +130,7 @@ fn cleaned[tk, text]
                         out = push[out, piece]
     joined = join[out, '']
     if tk.uncased
-        return lower[joined]
+        return lower[replace[joined, 'Σ', 'σ']]
     return joined
 
 fn _punct[tk, c]
