@@ -333,7 +333,8 @@ fn kstest[data, dist]
 
 --- `fit[data, dist]`: a distribution's parameters fitted to the data —
 --- `'normal'` (mu, sigma), `'exponential'` (lambda), `'uniform'` (a, b),
---- `'poisson'` (lambda); NaN of no data
+--- `'poisson'` (lambda); NaN of no data, and of data the distribution
+--- cannot hold: a value below 0 for the exponential and Poisson's
 fn fit[data, dist]
     data_t = tensor[data]
     n = len[data_t]
@@ -347,7 +348,7 @@ fn fit[data, dist]
         return map[mu = m, sigma = sigma]
     if dist eq 'exponential'
         lam = nan
-        if m gt 0.0
+        if m gt 0.0 and min[data_t] gte 0.0
             lam = 1.0 / m
         return map[lambda = lam]
     if dist eq 'uniform'
@@ -355,7 +356,9 @@ fn fit[data, dist]
             return map[a = nan, b = nan]
         return map[a = min[data_t], b = max[data_t]]
     if dist eq 'poisson'
-        return map[lambda = m]
+        if m gte 0.0 and min[data_t] gte 0.0
+            return map[lambda = m]
+        return map[lambda = nan]
     halt['fit: no distribution \'`dist`\' — write \'normal\', \'exponential\', \'uniform\' or \'poisson\'']
     return map[lambda = nan]
 
@@ -521,3 +524,13 @@ test an_even_sample_is_uniform[]
     assert[abs[_ks_p[0.999999999999] - 0.26999967167735456] lt 0.00000000001]
     assert[abs[_ks_p[1.0] - 0.26999967167735456] lt 0.000000000001]
     assert[abs[_ks_p[0.5] - 0.9639452436648751] lt 0.000000000001]
+
+--- the exponential's and Poisson's values are none of them below 0
+test a_fit_of_what_cannot_be[]
+    for dist in ['exponential', 'poisson']
+        below = fit[[-1.0, 5.0], dist]
+        assert[below.lambda ne below.lambda]
+        none = fit[[], dist]
+        assert[none.lambda ne none.lambda]
+    assert[fit[[0.0, 2.0, 1.0], 'poisson'].lambda eq 1.0]
+    assert[fit[[0.0, 3.0, 1.5], 'exponential'].lambda eq 1.0 / 1.5]
