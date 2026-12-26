@@ -208,12 +208,14 @@ fn _norm_along[x, p, a]
         if p lt 0.0
             far = -sizes
         top = lay + max[far, a]
-        below = math.flatten[shapes.kept[math.flatten[top], x.shape, a] - far] gt 0.0
+        short = math.flatten[shapes.kept[math.flatten[top], x.shape, a] - far]
+        below = short gt 0.0
         blank = math.zeros[len[below]]
         largest = shapes.laid[where[below, blank, math.flatten[sizes]], x.shape]
         ties = shapes.laid[where[below, blank, blank + 1.0], x.shape]
         shared = (lay + sum[largest, a]) ./ (lay + sum[ties, a])
-        --- `shared` itself, of the rank its mask states
+        --- `shared`, always: nothing is below −∞, and `where` answers the
+        --- rank its mask states
         return where[top lt -inf, top, shared]
     terms = sizes .^ p
     if p lt 1.0
@@ -362,13 +364,15 @@ fn _row_var[z, mu]
     return reshape[mean[c .* c, 1], len[z], 1]
 
 --- the numbers of x's last len(shape) axes, the axes a normalization
---- reads (`shape` names them as PyTorch's normalized_shape does)
+--- reads (`shape` names them as PyTorch's normalized_shape does, and is
+--- read as the windows' options are: ints, under grad too)
 fn _trailing[x, shape]
     s = x.shape
-    k = len[shape]
-    if k eq 0 or k gt len[s] or not (slice[s, len[s] - k, len[s]] eq shape)
+    last = windows.listed[shape, 'the normalized shape']
+    k = len[last]
+    if k eq 0 or k gt len[s] or not (slice[s, len[s] - k, len[s]] eq last)
         halt['the normalized shape `str[shape]` is not the last axes of x `str[s]`']
-    return shapes.product[shape]
+    return shapes.product[last]
 
 --- layer_norm[x, shape, w, b]: x over its last len(shape) axes, less their
 --- mean, over the root of their variance plus eps, scaled by w and moved
@@ -1287,9 +1291,10 @@ fn channel_shuffle[x, groups]
 --- resampled to `size` along its spatial axes, or to their sizes times
 --- scale_factor, floored (F.interpolate). mode 'nearest' and
 --- 'nearest-exact' read the number at the position PyTorch computes,
---- rounding to single where it does; 'linear', 'bilinear' and 'trilinear' (one, two and
---- three spatial axes) weigh the two numbers about it along each axis, the
---- corners aligned where align_corners; 'area' is adaptive average pooling
+--- rounding to single where it does; 'linear', 'bilinear' and 'trilinear'
+--- (one, two and three spatial axes) weigh the two numbers about it along
+--- each axis, the corners aligned where align_corners; 'area' is adaptive
+--- average pooling
 fn interpolate[x, size = 0, scale_factor = 0.0, mode = 'nearest', align_corners = false]
     dims = x.shape
     d = len[dims] - 2
@@ -1570,8 +1575,8 @@ fn causal_mask[l, s]
 --- not — of `[L, S]` or of any sizes that broadcast to `[…, L, S]`;
 --- is_causal masks what lies above the diagonal, and takes no mask beside
 --- it; a query masked from every key answers zeros. The scale is 1/√E
---- unless given. With dropout_p above 0 the weights
---- are dropped as F.dropout drops them, by noise of their size `[…, L, S]`
+--- unless given. With dropout_p above 0 the weights are dropped as
+--- F.dropout drops them, by noise of their size `[…, L, S]`
 fn scaled_dot_product_attention[q, k, v, attn_mask = 0.0, dropout_p = 0.0, is_causal = false, scale = 0.0, noise = -1.0]
     qd = q.shape
     kd = k.shape
@@ -1656,12 +1661,13 @@ fn _broadcast[given, gdims, dims, what]
 
 --- the weights `[l, s]` of an attention's scores: their softmax along each
 --- row, laid in its sizes, so dropout meets a matrix whatever else a
---- program hands it. Where `safe`, a row of −∞ alone — a query masked from every key —
---- weighs 0 and passes no gradient on, as in PyTorch's
+--- program hands it. Where `safe`, a row of −∞ alone — a query masked from
+--- every key — weighs 0 and passes no gradient on, as in PyTorch's
 --- scaled_dot_product_attention; its multi_head_attention_forward, asked
 --- for the weights, answers the softmax's NaN
 fn _weights[scores, l, s, safe]
-    hidden = max[scores, 1] lte -inf
+    top = max[scores, 1]
+    hidden = top lte -inf
     if not safe or sum[hidden] eq 0
         return reshape[softmax[scores, 1], l, s]
     blank = reshape[where[hidden, math.ones[l], math.zeros[l]], l, 1] .* math.ones[l, s]

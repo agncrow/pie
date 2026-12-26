@@ -1,0 +1,6 @@
+--- a transformer's layers trained with dropout by a program that calls no
+--- other, held to PyTorch in both modes (held_dropout.co's check): what a
+--- program calls settles the ranks its functions hold, so these layers are
+--- a program of their own, and nothing is added here
+use nn.held_dropout
+log[held_dropout.disagreements[]]
