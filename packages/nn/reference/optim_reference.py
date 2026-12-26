@@ -9,9 +9,11 @@ case with a schedule steps it after each optimizer step, as PyTorch's loop
 does. Each schedule case (expected/sched_<case>.csv) is the first group's
 learning rate after the schedule is made and after each of 30 steps, then,
 where the schedule cycles it, the momentum (or beta1) the same way.
-expected/optim.csv and expected/sched.csv list the cases. expected/clip.csv
-holds a gradient clipped by norm (2, 1, 3 and the largest number) and by
-value, as torch.nn.utils clips it.
+expected/optim.csv and expected/sched.csv list the cases.
+expected/optim_nan.csv is Adamax's theta, exp_avg and exp_inf after three
+steps whose first gradient holds NaN. expected/clip.csv holds a gradient
+clipped by norm (2, 1, 3 and the largest number) and by value, as
+torch.nn.utils clips it.
 
 Run from pie's root: ~/.venvs/gpt/bin/python -I packages/nn/reference/optim_reference.py
 """
@@ -54,8 +56,8 @@ def field(th):
 O = torch.optim
 L = torch.optim.lr_scheduler
 
-# name, make(params-or-groups) -> optimizer, groups ('one', 'two', 'swapped'),
-# schedule (make(optimizer) -> scheduler, or None)
+# name, make(params-or-groups) -> optimizer, groups ('one', 'two', 'swapped',
+# 'scattered', 'empty'), schedule (make(optimizer) -> scheduler, or None)
 optim_cases = [
     ('sgd', lambda p: O.SGD(p, lr=0.1), 'one', None),
     ('sgd_momentum', lambda p: O.SGD(p, lr=0.05, momentum=0.9), 'one', None),
@@ -90,6 +92,9 @@ optim_cases = [
     ('sgd_one_cycle', lambda p: O.SGD(p, lr=0.05, momentum=0.9), 'one', lambda o: L.OneCycleLR(o, max_lr=0.1, total_steps=12)),
     ('adam_one_cycle', lambda p: O.Adam(p, lr=0.05), 'two', lambda o: L.OneCycleLR(o, max_lr=0.1, total_steps=12, three_phase=True)),
     ('groups_step', lambda p: O.SGD(p, lr=0.05, momentum=0.9), 'two', lambda o: L.StepLR(o, step_size=3, gamma=0.5)),
+    ('groups_scattered', lambda p: O.AdamW(p, lr=0.05), 'scattered', None),
+    ('groups_empty', lambda p: O.Adam(p, lr=0.05), 'empty', None),
+    ('groups_empty_sgd', lambda p: O.SGD(p, lr=0.05, momentum=0.9), 'empty', lambda o: L.StepLR(o, step_size=3, gamma=0.5)),
 ]
 
 
@@ -98,8 +103,17 @@ def groups_of(kind):
     if kind == 'one':
         ps = [th.clone().requires_grad_(False)]
         return ps, ps
+    if kind == 'scattered':
+        # a group whose parameters lie apart in theta, the later named first,
+        # and one between them; numbers 5 to 7 are in no group
+        c, d, e, f = th[0:2].clone(), th[2:3].clone(), th[3:5].clone(), th[5:8].clone()
+        return [c, d, e, f], [{'params': [e, c], 'lr': 0.02}, {'params': [d], 'weight_decay': 0.1}]
     a = th[0:5].clone()
     b = th[5:8].clone()
+    if kind == 'empty':
+        # a group of no parameters first, and one whose only parameter holds no numbers
+        z = th[2:2].clone()
+        return [a, b], [{'params': [], 'lr': 0.3}, {'params': [b], 'lr': 0.02}, {'params': [z]}, {'params': [a]}]
     if kind == 'two':
         return [a, b], [{'params': [a]}, {'params': [b], 'lr': 0.01, 'weight_decay': 0.1}]
     return [a, b], [{'params': [b], 'lr': 0.02}, {'params': [a]}]
@@ -129,6 +143,14 @@ with open(os.path.join(HERE, 'expected/optim.csv'), 'w', newline='') as f:
     w = csv.writer(f)
     w.writerow(['case', 'groups'])
     w.writerows(listed)
+
+# a gradient that holds NaN once: what the state keeps of it
+p = torch.tensor([1.0, 1.0])
+opt = O.Adamax([p], lr=0.1)
+for g in ([math.nan, 0.5], [0.25, 0.5], [0.125, -0.25]):
+    p.grad = torch.tensor(g)
+    opt.step()
+write('expected/optim_nan.csv', [p.tolist() + opt.state[p]['exp_avg'].tolist() + opt.state[p]['exp_inf'].tolist()])
 
 
 # ---- the schedules: the learning rate, and a momentum a schedule cycles

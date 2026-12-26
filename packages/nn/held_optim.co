@@ -31,13 +31,13 @@ fn made[name, theta]
         return optim.sgd[theta, lr = 0.05, momentum = 0.8, nesterov = true]
     if name eq 'sgd_maximize'
         return optim.sgd[theta, lr = 0.01, momentum = 0.5, maximize = true]
-    if name eq 'adam' or name eq 'adam_cosine' or name eq 'groups_adam' or name eq 'adam_one_cycle'
+    if name eq 'adam' or name eq 'adam_cosine' or name eq 'groups_adam' or name eq 'adam_one_cycle' or name eq 'groups_empty'
         return optim.adam[theta, lr = 0.05]
     if name eq 'adam_amsgrad'
         return optim.adam[theta, lr = 0.05, amsgrad = true, weight_decay = 0.1]
     if name eq 'adam_decoupled'
         return optim.adam[theta, lr = 0.05, weight_decay = 0.1, decoupled_weight_decay = true]
-    if name eq 'adamw'
+    if name eq 'adamw' or name eq 'groups_scattered'
         return optim.adamw[theta, lr = 0.05]
     if name eq 'adamw_amsgrad'
         return optim.adamw[theta, lr = 0.05, beta1 = 0.8, beta2 = 0.99, eps = 0.000001, weight_decay = 0.05, amsgrad = true]
@@ -75,17 +75,26 @@ fn made[name, theta]
         return optim.asgd[theta, lr = 0.01]
     if name eq 'asgd_t0'
         return optim.asgd[theta, lr = 0.05, lambd = 0.001, alpha = 0.5, t0 = 3.0, weight_decay = 0.01]
-    if name eq 'groups_sgd' or name eq 'sgd_one_cycle' or name eq 'groups_step'
+    if name eq 'groups_sgd' or name eq 'sgd_one_cycle' or name eq 'groups_step' or name eq 'groups_empty_sgd'
         return optim.sgd[theta, lr = 0.05, momentum = 0.9]
     halt['no optimizer case `name`']
 
 --- the case's groups: one, two (the second with a rate and a decay of its
---- own), or the two swapped (the first group theta's last three numbers)
+--- own), the two swapped (the first group theta's last three numbers),
+--- scattered (a group's ranges apart in theta, the later named first,
+--- another group between them, and theta's last three numbers in none), or
+--- empty (the two swapped, with a group no parameter is named for and one
+--- whose range holds no numbers, inside another's)
 fn in_groups[opt, kind]
     if kind eq 'one'
         return opt
     if kind eq 'two'
         return optim.grouped[opt, [optim.param_group[[[0, 5]], map[]], optim.param_group[[[5, 3]], map[lr = 0.01, weight_decay = 0.1]]]]
+    if kind eq 'scattered'
+        return optim.grouped[opt, [optim.param_group[[[3, 2], [0, 2]], map[lr = 0.02]], optim.param_group[[[2, 1]], map[weight_decay = 0.1]]]]
+    if kind eq 'empty'
+        none = nn.ranges[nn.linear[1, 1], []]
+        return optim.grouped[opt, [optim.param_group[none, map[lr = 0.3]], optim.param_group[[[5, 3]], map[lr = 0.02]], optim.param_group[[[2, 0]], map[]], optim.param_group[[[0, 5]], map[]]]]
     return optim.grouped[opt, [optim.param_group[[[5, 3]], map[lr = 0.02]], optim.param_group[[[0, 5]], map[]]]]
 
 fn scheduled[name, opt]
@@ -95,7 +104,7 @@ fn scheduled[name, opt]
         return lrs.one_cycle_lr[opt, 0.1, total_steps = 12]
     if name eq 'adam_one_cycle'
         return lrs.one_cycle_lr[opt, 0.1, total_steps = 12, three_phase = true]
-    if name eq 'groups_step'
+    if name eq 'groups_step' or name eq 'groups_empty_sgd'
         return lrs.step_lr[opt, 3, gamma = 0.5]
     return opt
 
@@ -122,6 +131,40 @@ fn optim_disagreements[]
 
 test optimizers_agree_with_pytorch[]
     optim_disagreements[] eq []
+
+--- a gradient that held NaN once stays in Adamax's state as torch.maximum
+--- leaves it there, and a state no step has kept is zeros even where theta
+--- is NaN
+test a_state_keeps_the_nan_pytorch_keeps[]
+    opt = optim.adamax[[1.0, 1.0], lr = 0.1]
+    for g in math.tensor[[[math.nan, 0.5], [0.25, 0.5], [0.125, -0.25]]]
+        opt = optim.step[opt, g]
+    row = concat[concat[opt.theta, optim.state[opt, 'exp_avg']], optim.state[opt, 'exp_inf']]
+    encode[_agrees[row, held.expected['optim_nan']]] eq '[true,true,true,true,true,true]'
+    optim.state[opt, 'momentum_buffer'] eq [0.0, 0.0]
+
+--- number by number: both NaN, or within 1e-12
+fn _agrees[got, want]
+    out = []
+    for i in range[len[want]]
+        out = push[out, (got[i] ne got[i] and want[i] ne want[i]) or abs[got[i] - want[i]] lte 0.000000000001]
+    return out
+
+--- PyTorch's `not 0.0 <= value` refuses NaN, and SGD's `value < 0.0` takes
+--- it; infinity and −0.0 pass both
+test options_are_refused_as_pytorch_refuses_them[]
+    optim._refused[math.nan, 'adam'] eq true
+    optim._refused[math.nan, 'sgd'] eq false
+    optim._refused[-0.1, 'adam'] and optim._refused[-0.1, 'sgd'] eq true
+    optim._refused[math.inf, 'adam'] or optim._refused[-0.0, 'adam'] eq false
+
+--- groups are made before a step and before a schedule, which would keep
+--- the old groups' rates: the new ones' were lost, or the step stopped
+test groups_are_made_before_a_step_and_a_schedule[]
+    opt = optim.sgd[[1.0, 2.0], lr = 0.1]
+    optim._grouped_late[opt] eq ''
+    optim._grouped_late[lrs.exponential_lr[opt, 0.9]] ne ''
+    optim._grouped_late[optim.step[opt, [1.0, 1.0]]] ne ''
 
 --- the schedules ------------------------------------------------------------
 

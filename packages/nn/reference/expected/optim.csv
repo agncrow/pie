@@ -32,3 +32,6 @@ adam_cosine,one
 sgd_one_cycle,one
 adam_one_cycle,two
 groups_step,two
+groups_scattered,scattered
+groups_empty,empty
+groups_empty_sgd,empty

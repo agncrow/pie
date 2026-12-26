@@ -47,22 +47,30 @@ fn _made[form, theta, defaults, flags]
     if len[theta.shape] ne 1
         halt['an optimizer moves a flat theta, one axis; this one has `len[theta.shape]`']
     lr = defaults['lr']
-    if lr lt 0.0
+    if _refused[lr, form]
         halt['Invalid learning rate: `lr`']
     whole = push[[], [0, len[theta]]]
     one = Group[whole, defaults, map[], map[]]
     return Optimizer[form, theta, defaults, [one], flags, 0, [], [], 0]
 
+--- whether PyTorch refuses a value it holds at zero or above: its test is
+--- `not 0.0 <= value`, which NaN fails too, but SGD's is `value < 0.0`,
+--- which NaN passes
+fn _refused[value, form]
+    if form eq 'sgd'
+        return value lt 0.0
+    return not (value gte 0.0)
+
 fn _betas[beta1, beta2]
     b = [float[beta1], float[beta2]]
-    if b[0] lt 0.0 or b[0] gte 1.0
+    if _refused[b[0], ''] or b[0] gte 1.0
         halt['Invalid beta parameter at index 0: `b[0]`']
-    if b[1] lt 0.0 or b[1] gte 1.0
+    if _refused[b[1], ''] or b[1] gte 1.0
         halt['Invalid beta parameter at index 1: `b[1]`']
     return b
 
-fn _checked[value, what]
-    if value lt 0.0
+fn _checked[value, what, form = '']
+    if _refused[value, form]
         halt['Invalid `what` value: `value`']
     return value
 
@@ -71,7 +79,7 @@ fn _checked[value, what]
 fn sgd[theta, lr = 0.001, momentum = 0.0, dampening = 0.0, weight_decay = 0.0, nesterov = false, maximize = false]
     if nesterov and (momentum lte 0.0 or dampening ne 0.0)
         halt['Nesterov momentum requires a momentum and zero dampening']
-    defaults = map[lr = float[lr], momentum = _checked[float[momentum], 'momentum'], dampening = float[dampening], weight_decay = _checked[float[weight_decay], 'weight_decay']]
+    defaults = map[lr = float[lr], momentum = _checked[float[momentum], 'momentum', form = 'sgd'], dampening = float[dampening], weight_decay = _checked[float[weight_decay], 'weight_decay', form = 'sgd']]
     return _made['sgd', theta, defaults, _flags[maximize, nesterov, false, false, false]]
 
 --- adam[theta, lr]: Adam (torch.optim.Adam); with decoupled_weight_decay it
@@ -119,7 +127,7 @@ fn adagrad[theta, lr = 0.01, lr_decay = 0.0, weight_decay = 0.0, initial_accumul
 
 --- adadelta[theta, lr]: Adadelta (torch.optim.Adadelta)
 fn adadelta[theta, lr = 1.0, rho = 0.9, eps = 0.000001, weight_decay = 0.0, maximize = false]
-    if rho lt 0.0 or rho gt 1.0
+    if _refused[float[rho], ''] or rho gt 1.0
         halt['Invalid rho value: `rho`']
     defaults = map[lr = float[lr], rho = float[rho], eps = _checked[float[eps], 'epsilon'], weight_decay = _checked[float[weight_decay], 'weight_decay']]
     return _made['adadelta', theta, defaults, _flags[maximize, false, false, false, false]]
@@ -155,10 +163,13 @@ fn param_group[ranges, given]
 
 --- grouped[opt, groups]: the optimizer moving theta's numbers in groups,
 --- each with its hyperparameters over the optimizer's (PyTorch's
---- param_groups, in their order); a number no group names stays where it is
+--- param_groups, in their order); a number no group names stays where it
+--- is. Its groups are made before its first step and before a schedule is
+--- attached, which keeps each group's rates from then on
 fn grouped[opt, groups]
-    if opt.steps gt 0
-        halt['an optimizer is grouped before its first step']
+    late = _grouped_late[opt]
+    if late ne ''
+        halt[late]
     made = []
     spans = []
     for one in groups
@@ -171,11 +182,24 @@ fn grouped[opt, groups]
             if r[0] lt 0 or r[1] lt 0 or r[0] + r[1] gt len[opt.theta]
                 halt['a range of a param group, [`r[0]`, `r[1]`], lies outside the `len[opt.theta]` numbers of theta']
             for s in spans
-                if r[0] lt s[0] + s[1] and s[0] lt r[0] + r[1]
+                if _shared[r, s]
                     halt['some parameters appear in more than one parameter group']
             spans = push[spans, r]
         made = push[made, Group[one.ranges, hs, map[], map[]]]
     return Optimizer[opt.form, opt.theta, opt.defaults, made, opt.flags, opt.steps, opt.schedules, opt.milestones, opt.epoch]
+
+--- why an optimizer's groups can no longer be made, or '' where they can
+fn _grouped_late[opt]
+    if opt.steps gt 0
+        return 'an optimizer is grouped before its first step'
+    if len[opt.schedules] gt 0
+        return 'an optimizer is grouped before a schedule is attached to it: the schedule keeps the rates of the groups it was given'
+    return ''
+
+--- whether two ranges name a number both; a range of no numbers (a
+--- parameter with a zero axis) shares none
+fn _shared[r, s]
+    return r[1] gt 0 and s[1] gt 0 and r[0] lt s[0] + s[1] and s[0] lt r[0] + r[1]
 
 --- hyper[opt, key]: the hyperparameter of every group, in order
 fn hyper[opt, key]
@@ -234,7 +258,7 @@ fn averaged[opt]
 --- `momentum_buffer`, …) for all of theta, PyTorch's `optimizer.state[p]
 --- [name]` laid as theta is (zero where no group keeps it)
 fn state[opt, name]
-    out = opt.theta * 0.0
+    out = m.zeros[len[opt.theta]]
     for one in opt.groups
         if name in one.kept
             out = _scattered[out, one.ranges, one.kept[name]]
@@ -275,24 +299,50 @@ fn _whole[ranges, n]
 
 --- the numbers of v the ranges name, in order
 fn _gathered[v, ranges]
-    out = slice[v, ranges[0][0], ranges[0][0] + ranges[0][1]]
-    i = 1
-    while i lt len[ranges]
-        r = ranges[i]
-        out = concat[out, slice[v, r[0], r[0] + r[1]]]
-        i = i + 1
-    return out
+    pieces = []
+    for r in ranges
+        pieces = push[pieces, slice[v, r[0], r[0] + r[1]]]
+    return _joined[pieces]
 
---- theta with the ranges' numbers replaced by the piece's, in order
+--- theta with the ranges' numbers replaced by the piece's, in order: the
+--- ranges are walked as they lie in theta, so theta is copied once, not
+--- once a range
 fn _scattered[theta, ranges, piece]
-    out = theta
+    firsts = []
+    offsets = []
     offset = 0
     for r in ranges
-        before = slice[out, 0, r[0]]
-        after = slice[out, r[0] + r[1], len[out]]
-        out = concat[concat[before, slice[piece, offset, offset + r[1]]], after]
+        firsts = push[firsts, r[0]]
+        offsets = push[offsets, offset]
         offset = offset + r[1]
-    return out
+    pieces = []
+    at = 0
+    for i in m.argsort[firsts]
+        r = ranges[i]
+        pieces = push[pieces, slice[theta, at, r[0]]]
+        pieces = push[pieces, slice[piece, offsets[i], offsets[i] + r[1]]]
+        at = max[at, r[0] + r[1]]
+    pieces = push[pieces, slice[theta, at, len[theta]]]
+    return _joined[pieces]
+
+--- the pieces end to end, joined by neighbours in rounds: a number is
+--- copied once a round, where joining them one after another copies all
+--- that came before with every piece
+fn _joined[pieces]
+    if len[pieces] eq 0
+        return m.zeros[0]
+    left = pieces
+    while len[left] gt 1
+        paired = []
+        i = 0
+        while i lt len[left]
+            if i + 1 lt len[left]
+                paired = push[paired, concat[left[i], left[i + 1]]]
+            else
+                paired = push[paired, left[i]]
+            i = i + 2
+        left = paired
+    return left[0]
 
 --- a state tensor, or n zeros before the first step
 fn _held[kept, key, n]
@@ -307,9 +357,10 @@ fn _lerped[start, stop, w]
         return start + w * (stop - start)
     return stop - (stop - start) * (1.0 - w)
 
---- the larger of two tensors, number by number (torch.maximum)
+--- the larger of two tensors, number by number, NaN where either is
+--- (torch.maximum); only NaN is not at or below infinity
 fn _larger[a, b]
-    return m.where[a - b gt 0.0, a, b]
+    return m.where[a lte m.inf, m.where[a - b gt 0.0, a, b], a]
 
 fn _moved[form, flags, one, p, d, at]
     if form eq 'sgd'
