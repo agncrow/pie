@@ -8,7 +8,9 @@ its own); its row (expected/optim_<case>.csv) is theta after each step. A
 case with a schedule steps it after each optimizer step, as PyTorch's loop
 does. Each schedule case (expected/sched_<case>.csv) is the first group's
 learning rate after the schedule is made and after each of 30 steps, then,
-where the schedule cycles it, the momentum (or beta1) the same way.
+where the schedule cycles it, the momentum (or beta1) the same way; a row
+of expected/sched_groups.csv is the case over an optimizer of three groups
+with rates of their own, every group's rate at each of the same times.
 expected/optim.csv and expected/sched.csv list the cases.
 expected/optim_nan.csv is Adamax's theta, exp_avg and exp_inf after three
 steps whose first gradient holds NaN. expected/clip.csv holds a gradient
@@ -193,12 +195,14 @@ sched_cases = [
     ('sequential', 'sgd', lambda o: L.SequentialLR(o, [L.ConstantLR(o, factor=0.5, total_iters=3), L.ExponentialLR(o, gamma=0.9)], milestones=[4]), 'none', False),
     ('sequential_cosine', 'sgd', lambda o: L.SequentialLR(o, [L.LinearLR(o, start_factor=0.1, total_iters=5), L.CosineAnnealingLR(o, T_max=20)], milestones=[5]), 'none', False),
     ('chained', 'sgd', lambda o: L.ChainedScheduler([L.ConstantLR(o, factor=0.5, total_iters=3), L.ExponentialLR(o, gamma=0.9)]), 'none', False),
+    ('sequential_then', 'sgd', lambda o: L.ChainedScheduler([L.SequentialLR(o, [L.ConstantLR(o, factor=0.5, total_iters=3), L.ExponentialLR(o, gamma=0.9)], milestones=[4]), L.StepLR(o, step_size=5, gamma=0.5)]), 'none', False),
     ('plateau', 'sgd', lambda o: L.ReduceLROnPlateau(o, mode='min', factor=0.5, patience=2, threshold=0.01, cooldown=1, min_lr=0.001), 'falling', False),
     ('plateau_max_abs', 'sgd', lambda o: L.ReduceLROnPlateau(o, mode='max', threshold_mode='abs', threshold=0.1, patience=1, factor=0.3), 'rising', False),
 ]
 
 metrics = {'falling': falling, 'rising': rising}
 listed = []
+grouped = []
 for name, which, make, reads, cycles in sched_cases:
     p = torch.zeros(1, requires_grad=True)
     o = O.SGD([p], lr=0.1, momentum=0.9) if which == 'sgd' else O.Adam([p], lr=0.1)
@@ -222,6 +226,19 @@ for name, which, make, reads, cycles in sched_cases:
     write('expected/sched_%s.csv' % name, [lrs + (ms if cycles else [])])
     listed.append([name, which, reads, 'true' if cycles else 'false'])
 
+    # the same schedule over three groups, each with a rate of its own
+    ps = [torch.zeros(1, requires_grad=True) for _ in range(3)]
+    given = [{'params': [ps[0]]}, {'params': [ps[1]], 'lr': 0.02}, {'params': [ps[2]], 'lr': 0.3}]
+    o = O.SGD(given, lr=0.1, momentum=0.9) if which == 'sgd' else O.Adam(given, lr=0.1)
+    s = make(o)
+    row = [q['lr'] for q in o.param_groups]
+    for k in range(30):
+        o.step()
+        s.step(*([] if reads == 'none' else [metrics[reads][k]]))
+        row += [q['lr'] for q in o.param_groups]
+    grouped.append(row)
+
+write('expected/sched_groups.csv', grouped)
 with open(os.path.join(HERE, 'expected/sched.csv'), 'w', newline='') as f:
     w = csv.writer(f)
     w.writerow(['case', 'optimizer', 'metrics', 'cycles'])

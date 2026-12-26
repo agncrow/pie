@@ -8,7 +8,8 @@
 --- Crow rounds twice). Each schedule case of expected/sched.csv is the
 --- first group's learning rate after the schedule is made and after each
 --- of 30 steps, then its momentum where the schedule cycles one, and agrees
---- exactly: a schedule is a few numbers of Python's own arithmetic. A
+--- exactly: a schedule is a few numbers of Python's own arithmetic; each is
+--- held over three groups as well (expected/sched_groups.csv). A
 --- model's gradient clipped by norm and by value (expected/clip.csv) agrees
 --- to 1e-12 as well.
 use math, frame
@@ -215,6 +216,8 @@ fn schedule_of[name, opt]
         return lrs.sequential_lr[lrs.cosine_annealing_lr[lrs.linear_lr[opt, start_factor = 0.1, total_iters = 5], 20], [5]]
     if name eq 'chained'
         return lrs.exponential_lr[lrs.constant_lr[opt, factor = 0.5, total_iters = 3], 0.9]
+    if name eq 'sequential_then'
+        return lrs.step_lr[schedule_of['sequential', opt], 5, gamma = 0.5]
     if name eq 'plateau'
         return lrs.reduce_lr_on_plateau[opt, mode = 'min', factor = 0.5, patience = 2, threshold = 0.01, cooldown = 1, min_lr = 0.001]
     if name eq 'plateau_max_abs'
@@ -269,6 +272,63 @@ fn sched_disagreements[]
 
 test schedules_agree_with_pytorch_exactly[]
     sched_disagreements[] eq []
+
+--- a schedule over three groups, each with a rate of its own: every
+--- group's rate after the schedule is made and after each of 30 steps
+fn groups_row[name, which, reads, metrics]
+    opt = optim.adam[math.zeros[3], lr = 0.1]
+    if which eq 'sgd'
+        opt = optim.sgd[math.zeros[3], lr = 0.1, momentum = 0.9]
+    opt = optim.grouped[opt, [optim.param_group[[[0, 1]], map[]], optim.param_group[[[1, 1]], map[lr = 0.02]], optim.param_group[[[2, 1]], map[lr = 0.3]]]]
+    opt = schedule_of[name, opt]
+    rates = lrs.last_lr[opt]
+    for k in range[30]
+        if reads eq 'none'
+            opt = lrs.step[opt]
+        else
+            row = 0
+            if reads eq 'rising'
+                row = 1
+            opt = lrs.step_on[opt, metrics[row][k]]
+        rates = concat[rates, lrs.last_lr[opt]]
+    return rates
+
+fn sched_groups_disagreements[]
+    metrics = math.load['packages/nn/reference/data/sched_metrics.csv']
+    cases = frame.load['packages/nn/reference/expected/sched.csv']
+    want = math.load['packages/nn/reference/expected/sched_groups.csv']
+    out = []
+    for i in range[len[cases]]
+        name = str[cases.case[i]]
+        got = math.tensor[groups_row[name, str[cases.optimizer[i]], str[cases.metrics[i]], metrics]]
+        if not (got eq want[i])
+            gap = held.apart[got, want[i]]
+            out = push[out, '`name` `gap`']
+    return out
+
+test schedules_of_three_groups_agree_with_pytorch_exactly[]
+    sched_groups_disagreements[] eq []
+
+--- where PyTorch's division by zero stops a schedule, why: the rate was
+--- NaN, and theta after it. A one cycle of 10 steps rises over a tenth of
+--- them in no steps at all, and of three tenths in two
+test a_schedule_says_why_it_has_no_rate[]
+    opt = optim.sgd[[1.0, 2.0], lr = 0.1, momentum = 0.9]
+    cycle = lrs.one_cycle_lr[opt, 0.2, total_steps = 10].schedules[0]
+    lrs._no_rate[cycle, false] eq ''
+    lists = cycle.lists
+    lists['ends'] = [0.1 * 10.0 - 1.0, 9.0]
+    cycle.lists = lists
+    lrs._no_rate[cycle, false] ne ''
+    cycle.last_epoch = 1
+    lrs._no_rate[cycle, false] eq ''
+    off = lrs.step[lrs.constant_lr[opt, factor = 0.0, total_iters = 2]].schedules[0]
+    lrs._no_rate[off, false] eq ''
+    off.last_epoch = 2
+    lrs._no_rate[off, false] ne ''
+    lrs._no_rate[lrs.linear_lr[opt, total_iters = 0].schedules[0], true] ne ''
+    lrs._counts[2.5] or lrs._counts[0.0] or lrs._counts[-5.0] or lrs._counts[math.nan] eq false
+    lrs._counts[1.0] and lrs._counts[12.0] eq true
 
 --- the gradient's clipping -------------------------------------------------
 

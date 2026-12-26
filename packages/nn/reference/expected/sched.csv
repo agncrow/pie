@@ -19,5 +19,6 @@ multiplicative,sgd,none,false
 sequential,sgd,none,false
 sequential_cosine,sgd,none,false
 chained,sgd,none,false
+sequential_then,sgd,none,false
 plateau,sgd,falling,false
 plateau_max_abs,sgd,rising,false

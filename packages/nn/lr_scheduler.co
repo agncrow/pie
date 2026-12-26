@@ -7,15 +7,15 @@
 --- PyTorch's loop steps its schedulers: two schedules attached are
 --- PyTorch's ChainedScheduler of the two, and `lr_scheduler.sequential_lr
 --- [opt, milestones]` makes the schedules attached one SequentialLR, the
---- first until the first milestone, then the next. A plateau schedule
---- steps on the metric it watches: `lr_scheduler.step_on[opt, loss]`
---- (ReduceLROnPlateau's step(metrics)). A schedule sets each group's `lr`
---- (and, where it cycles momentum, its `momentum`, or Adam's `beta1`), so
---- `optim.hyper[opt, 'lr']` is the learning rate the next step takes;
---- `lr_scheduler.last_lr[opt]` is PyTorch's get_last_lr(). Every rate is
---- PyTorch's arithmetic, operation for operation: held_sched.co holds 22
---- schedules to torch's exactly. PyTorch's T_max, T_0 and T_mult are
---- `t_max`, `t_0` and `t_mult`.
+--- first until the first milestone, then the next (one attached after it
+--- steps beside it). A plateau schedule steps on the metric it watches:
+--- `lr_scheduler.step_on[opt, loss]` (ReduceLROnPlateau's step(metrics)).
+--- A schedule sets each group's `lr` (and, where it cycles momentum, its
+--- `momentum`, or Adam's `beta1`), so `optim.hyper[opt, 'lr']` is the
+--- learning rate the next step takes; `lr_scheduler.last_lr[opt]` is
+--- PyTorch's get_last_lr(). Every rate is PyTorch's arithmetic, operation
+--- for operation: held_optim.co holds every schedule to torch's exactly.
+--- PyTorch's T_max, T_0 and T_mult are `t_max`, `t_0` and `t_mult`.
 use math as m
 use optim
 
@@ -63,6 +63,10 @@ fn _each[opt, value]
     for one in opt.groups
         out = push[out, float[value]]
     return out
+
+--- whether a number counts steps as PyTorch takes them: whole, 1 or more
+fn _counts[n]
+    return n gte 1.0 and n eq float[floor[n]]
 
 --- the schedules ------------------------------------------------------------
 
@@ -125,9 +129,9 @@ fn cosine_annealing_lr[opt, t_max, eta_min = 0.0]
 --- again after t_0 steps, each run t_mult times the last
 --- (CosineAnnealingWarmRestarts)
 fn cosine_annealing_warm_restarts[opt, t_0, t_mult = 1, eta_min = 0.0]
-    if t_0 lte 0
+    if not _counts[float[t_0]]
         halt['Expected positive integer T_0, but got `t_0`']
-    if t_mult lt 1
+    if not _counts[float[t_mult]]
         halt['Expected integer T_mult >= 1, but got `t_mult`']
     h = map[t_0 = float[t_0], t_i = float[t_0], t_mult = float[t_mult], eta_min = float[eta_min], t_cur = -1.0]
     return _attached[opt, _schedule['warm_restarts', h, map[], [], _once]]
@@ -178,14 +182,20 @@ fn cyclic_lr[opt, base_lr, max_lr, step_size_up = 2000, step_size_down = 0, mode
 --- steps_per_epoch, steps in all (OneCycleLR)
 fn one_cycle_lr[opt, max_lr, total_steps = 0, epochs = 0, steps_per_epoch = 0, pct_start = 0.3, anneal_strategy = 'cos', cycle_momentum = true, base_momentum = 0.85, max_momentum = 0.95, div_factor = 25.0, final_div_factor = 10000.0, three_phase = false]
     total = total_steps
-    if total_steps lte 0
-        if epochs lte 0 or steps_per_epoch lte 0
+    if total_steps eq 0
+        if epochs eq 0 or steps_per_epoch eq 0
             halt['You must define either total_steps OR (epochs AND steps_per_epoch)']
+        if not (_counts[float[epochs]] and _counts[float[steps_per_epoch]])
+            halt['Expected positive integer epochs and steps_per_epoch, but got `epochs` and `steps_per_epoch`']
         total = epochs * steps_per_epoch
+    if not _counts[float[total]]
+        halt['Expected positive integer total_steps, but got `total_steps`']
     if pct_start lt 0.0 or pct_start gt 1.0
         halt['Expected float between 0 and 1 pct_start, but got `pct_start`']
     if not (anneal_strategy in ['cos', 'linear'])
         halt['anneal_strategy must be one of cos or linear, instead got `anneal_strategy`']
+    if div_factor eq 0 or final_div_factor eq 0
+        halt['div_factor and final_div_factor divide the rate: neither is 0']
     phase_ends = [pct_start * float[total] - 1.0, float[total] - 1.0]
     if three_phase
         phase_ends = [pct_start * float[total] - 1.0, 2.0 * pct_start * float[total] - 2.0, float[total] - 1.0]
@@ -237,7 +247,9 @@ fn reduce_lr_on_plateau[opt, mode = 'min', factor = 0.1, patience = 10, threshol
 
 --- sequential_lr[opt, milestones]: the schedules attached as one
 --- SequentialLR: the first until milestones[0], the next until
---- milestones[1], …, each begun at its epoch 0 (SequentialLR)
+--- milestones[1], …, each begun at its epoch 0 (SequentialLR); a schedule
+--- attached after steps at every step, as one of PyTorch's stepped beside
+--- the sequence does
 fn sequential_lr[opt, milestones]
     count = len[opt.schedules]
     if count lt 1
@@ -277,15 +289,16 @@ fn step_on[opt, metric]
     return _stepped[opt, float[metric]]
 
 fn _stepped[opt, metric]
-    if len[opt.milestones] gt 0
-        o = opt
-        o.epoch = opt.epoch + 1
-        at = _bisect_right[o.milestones, o.epoch]
-        if at gt 0 and o.milestones[at - 1] eq o.epoch
-            return _step_one[o, at, metric, 0, false]
-        return _step_one[o, at, metric, -1, false]
     o = opt
     i = 0
+    if len[opt.milestones] gt 0
+        o.epoch = opt.epoch + 1
+        at = _bisect_right[o.milestones, o.epoch]
+        given = -1
+        if at gt 0 and o.milestones[at - 1] eq o.epoch
+            given = 0
+        o = _step_one[o, at, metric, given, false]
+        i = len[o.milestones] + 1
     while i lt len[o.schedules]
         o = _step_one[o, i, metric, -1, false]
         i = i + 1
@@ -328,12 +341,35 @@ fn _step_one[opt, i, metric, epoch, initial]
     else
         s.last_epoch = epoch
         closed = s.form in ['step', 'multi_step', 'constant', 'linear', 'exponential', 'polynomial', 'cosine']
+    lost = _no_rate[s, closed]
+    if lost ne ''
+        halt[lost]
     o = opt
     o.schedules[i] = s
     rates = _rates[o, s, initial, closed]
     if len[rates.momenta] gt 0
         o = optim.with_hyper[o, s.words['momentum_key'], rates.momenta]
     return optim.with_hyper[o, 'lr', rates.lrs]
+
+--- why the schedule has no rate at its epoch, or '': PyTorch divides in
+--- Python there and stops on a zero (ZeroDivisionError), where a float's
+--- division answers NaN or infinity, and a step at that rate loses theta
+fn _no_rate[s, closed]
+    h = s.hyper
+    if s.form eq 'one_cycle'
+        phase_ends = s.lists['ends']
+        i = _phase[phase_ends, float[s.last_epoch]]
+        if phase_ends[i] eq _begun[phase_ends, i]
+            return 'step `s.last_epoch` of the one cycle falls in a phase of no steps: another pct_start or total_steps gives it some'
+    if s.form eq 'cyclic' and not (h['step_ratio'] gt 0.0)
+        return 'a cycle rises over step_size_up steps, and this one has none'
+    if s.form eq 'constant' and not closed and h['factor'] eq 0.0 and s.last_epoch gt 0 and s.last_epoch eq int[h['total_iters']]
+        return 'a factor of 0 leaves no rate to go back to after its `s.last_epoch` steps'
+    if closed and s.form in ['linear', 'polynomial'] and int[h['total_iters']] eq 0
+        return 'a sequence begins a schedule of 0 steps: total_iters is 1 or more there'
+    if closed and s.form eq 'cosine' and h['t_max'] eq 0.0
+        return 'a sequence begins a cosine of 0 steps: t_max is 1 or more'
+    return ''
 
 fn _rates[o, s, initial, closed]
     if s.form eq 'cyclic'
@@ -460,6 +496,20 @@ fn _cyclic[o, s]
             i = i + 1
     return Rates[lrs, momenta]
 
+--- the phase of the cycle the step falls in: the first that ends at or
+--- after it, or the last
+fn _phase[phase_ends, e]
+    i = 0
+    while i lt len[phase_ends] - 1 and e gt phase_ends[i]
+        i = i + 1
+    return i
+
+--- the step a phase begins at: the end of the one before, 0 for the first
+fn _begun[phase_ends, i]
+    if i eq 0
+        return 0.0
+    return phase_ends[i - 1]
+
 --- OneCycleLR's rates: each group's from its own initial, max and min rate
 --- and momenta
 fn _one_cycle[o, s]
@@ -472,25 +522,17 @@ fn _one_cycle[o, s]
     three = h['phases'] eq 3.0
     cycles = h['cycle_momentum'] gt 0.0
     how = s.words['anneal']
+    i = _phase[phase_ends, float[e]]
+    start = _begun[phase_ends, i]
+    pct = (float[e] - start) / (phase_ends[i] - start)
+    named = _phase_keys[three, i]
     lrs = []
     momenta = []
     for one in o.groups
         g = one.hyper
-        start = 0.0
-        i = 0
-        done = false
-        while not done
-            stop = phase_ends[i]
-            if float[e] lte stop or i eq len[phase_ends] - 1
-                pct = (float[e] - start) / (stop - start)
-                named = _phase_keys[three, i]
-                lrs = push[lrs, _annealed[how, g[named[0]], g[named[1]], pct]]
-                if cycles
-                    momenta = push[momenta, _annealed[how, g[named[2]], g[named[3]], pct]]
-                done = true
-            else
-                start = stop
-                i = i + 1
+        lrs = push[lrs, _annealed[how, g[named[0]], g[named[1]], pct]]
+        if cycles
+            momenta = push[momenta, _annealed[how, g[named[2]], g[named[3]], pct]]
     return Rates[lrs, momenta]
 
 --- a phase's rate from and to, then its momentum from and to
