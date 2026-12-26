@@ -9,13 +9,19 @@ use math
 
 struct Linear [coef, intercept, r2]
 
---- each column's mean, as a vector (the rows a list or a matrix)
+--- each column's mean, as a vector (the rows a list or a matrix); of a
+--- column that does not vary, its value itself, which the rounding of a
+--- mean can miss (0.1 three times has a mean of 0.10000000000000002) and
+--- so leave a spread to fit
 fn column_means[x]
     k = len[x[0]]
     means = for j in range[k]
         vals = for r in x
             float[r[j]]
-        mean[vals]
+        if min[vals] eq max[vals]
+            vals[0]
+        else
+            mean[vals]
     return tensor[means]
 
 --- the fit: centred inputs solved by least squares, the intercept from
@@ -74,3 +80,12 @@ test fits_what_does_not_settle[]
     assert[max[abs[twin.coef - tensor[[0.5, 0.5]]]] lt 0.000000000001]
     wide = fit[[[1.0, 0.0, 2.0], [0.0, 3.0, 1.0]], [1.0, 5.0]]
     assert[max[abs[wide.coef - tensor[[-0.36363636363636354, 1.0909090909090908, -0.36363636363636365]]]] lt 0.000000000001]
+
+--- a feature that does not vary says nothing whatever its value: 0, and
+--- the mean for an intercept, as scikit-learn answers for a column of ones
+--- (three 0.1s had a coefficient of 23.6, their mean being rounded)
+test a_flat_feature_says_nothing[]
+    for v in [1.0, 0.1]
+        m = fit[[[v], [v], [v]], [1.0, 2.0, 4.0]]
+        assert[m.coef eq [0.0] and m.r2 eq 0.0]
+        assert[abs[predict[m, [[1.0]]][0] - 2.3333333333333335] lt 0.000000000001]
