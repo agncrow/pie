@@ -195,6 +195,8 @@ fn importances_of[trees, features]
 
 --- a number per sample: `trees` stages of depth `depth`, each at `rate`
 fn fit[x, y, trees, depth, rate, min_leaf = 1]
+    if len[x] ne len[y]
+        return error['boost: x and y are one length, got `len[x]` and `len[y]`', 'boost']
     n = len[y]
     every = range[n]
     cols = columns_of[x]
@@ -287,6 +289,8 @@ fn probabilities_of[raw, k]
 --- tree for two classes), each leaf a Newton step on the logistic or
 --- multinomial loss; `y` holds int classes
 fn fit_classes[x, y, trees, depth, rate, min_leaf = 1]
+    if len[x] ne len[y]
+        return error['boost: x and y are one length, got `len[x]` and `len[y]`', 'boost']
     n = len[y]
     every = range[n]
     cols = columns_of[x]
@@ -519,14 +523,17 @@ test holds_where_probabilities_run_out[]
 
 --- samples no feature tells apart, a class each: even, and the second
 --- class answers, as scikit-learn's does at a score of 0. One class is
---- none to tell from another. And the split between the infinities, whose
---- midpoint is no number, keeps them apart
+--- none to tell from another, and a target is wanted for each sample. And
+--- the split between the infinities, whose midpoint is no number, keeps
+--- them apart
 test keeps_to_the_edges[]
     m = fit_classes[[[1.0], [1.0]], [4, 2], 2, 1, 0.5]
     assert[probability[m, [[1.0]]] eq [[0.5, 0.5]]]
     assert[classify[m, [[1.0]]] eq [4]]
     assert[m.importances eq [0.0]]
     assert[not fit_classes[[[1.0], [2.0]], [4, 4], 2, 1, 0.5].ok]
+    assert[not fit_classes[[[1.0], [2.0], [3.0]], [4, 2], 2, 1, 0.5].ok]
+    assert[not fit[[[1.0], [2.0], [3.0]], [4.0, 2.0], 2, 1, 0.5].ok]
     far = 1.0 / 0.0
     r = fit[[[0.0 - far], [far]], [0.0, 1.0], 1, 1, 1.0]
     assert[predict[r, [[0.0 - far], [far]]] eq [0.0, 1.0]]

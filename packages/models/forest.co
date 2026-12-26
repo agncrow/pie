@@ -25,6 +25,8 @@ fn bootstrap[x, y]
 fn fit[x, y, trees, depth, seed_n]
     if trees lt 1
         return error['forest: trees is 1 or more', 'forest']
+    if len[x] ne len[y]
+        return error['forest: x and y are one length, got `len[x]` and `len[y]`', 'forest']
     seed[seed_n]
     grown = []
     for t in range[trees]
@@ -50,6 +52,7 @@ test agrees_with_its_trees[]
     again = fit[x, y, 7, 3, 11]
     assert[classify[again, [2.4, 4.0]] eq classify[f, [2.4, 4.0]]]
     assert[not fit[x, y, 0, 3, 1].ok]
+    assert[not fit[x, slice[y, 0, 5], 3, 3, 1].ok]
 
 --- a tree of one leaf, that answers `c`
 fn always[c]

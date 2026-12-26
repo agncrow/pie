@@ -127,6 +127,8 @@ fn grow[x, y, idx, depth]
     return Node[false, 0, s.feature, s.threshold, l, r]
 
 fn fit[x, y, depth]
+    if len[x] ne len[y]
+        return error['tree: x and y are one length, got `len[x]` and `len[y]`', 'tree']
     return grow[x, y, range[len[y]], depth]
 
 --- a sample's class, down the tree
@@ -149,6 +151,7 @@ test splits_on_the_telling_feature[]
     assert[gini[[1, 1, 1]] eq 0.0]
     assert[majority[[2, 1, 2, 3]] eq 2]
     assert[majority[[3, 1, 3, 1]] eq 1]
+    assert[not fit[x, [0, 0, 1, 1], 3].ok]
 
 --- a set's impurity: a half where two classes share it evenly
 test measures_how_mixed_a_set_is[]
