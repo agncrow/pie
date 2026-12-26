@@ -2,19 +2,52 @@
 --- penalised by `penalty`, which steadies a fit on features that move
 --- together. The inputs are centred, so the intercept is exact and
 --- unpenalised: coef solves (XᵀX + penalty·I) coef = Xᵀy on the centred X.
---- `x` holds a row of features per sample, `y` a target for each.
+--- With no penalty, or one lost beside the features' squares, that can have
+--- no single answer (a feature that does not vary, or is the sum of
+--- others, or more features than rows): the smallest coefficients that fit
+--- are taken then. `x` holds a row of features per sample, `y` a target for
+--- each.
 use math
 
 struct Ridge [coef, intercept]
 
---- each column's mean, as a vector (the rows a list or a matrix)
+--- each column's mean, as a vector (the rows a list or a matrix); of a
+--- column that does not vary, its value itself, which the rounding of a
+--- mean can miss (0.1 three times has a mean of 0.10000000000000002) and
+--- so leave a spread to fit
 fn column_means[x]
     k = len[x[0]]
     means = for j in range[k]
         vals = for r in x
             float[r[j]]
-        mean[vals]
+        if min[vals] eq max[vals]
+            vals[0]
+        else
+            mean[vals]
     return tensor[means]
+
+--- whether the system has one answer, asked with every feature at one
+--- scale, so that a large feature does not hide a small one
+fn settled[gram]
+    k = gram.shape[0]
+    powers = diag[gram]
+    size = for j in range[k]
+        if powers[j] gt 0.0
+            sqrt[powers[j]]
+        else
+            1.0
+    across = reshape[tensor[size], 1, k]
+    return rank[gram ./ (transpose[across] * across)] eq k
+
+--- the coefficients through the singular values of the centred features,
+--- a direction the rows do not vary along left out: the smallest that fit
+fn smallest[centred, yc, penalty]
+    parts = svd[centred]
+    s = parts[1]
+    least = s[0] * float[max[centred.shape[0], centred.shape[1]]] * 0.0000000000000002220446049250313
+    share = where[s gt least, s ./ (s .* s + penalty), 0.0 * s]
+    along = share .* flatten[transpose[parts[0]] * yc]
+    return flatten[transpose[parts[2]] * reshape[along, len[s], 1]]
 
 fn fit[x, y, penalty]
     if penalty lt 0.0
@@ -25,9 +58,13 @@ fn fit[x, y, penalty]
     centred = stack[rows]
     y_mean = mean[y]
     k = centred.shape[1]
+    yc = reshape[tensor[y] - y_mean, len[y], 1]
     gram = transpose[centred] * centred + eye[k] * penalty
-    coef = solve[gram, transpose[centred] * reshape[tensor[y] - y_mean, len[y], 1]]
-    coef = flatten[coef]
+    coef = zeros[k]
+    if penalty lte 0.0000000001 * max[diag[gram]] and not settled[gram]
+        coef = smallest[centred, yc, penalty]
+    else
+        coef = flatten[solve[gram, transpose[centred] * yc]]
     intercept = y_mean - dot[coef, means]
     return Ridge[coef, intercept]
 
@@ -51,3 +88,43 @@ test shrinks_toward_zero[]
     assert[abs[r.coef[1]] lt 3.0]
     assert[abs[predict[r, [[0.0, 0.0]]][0] - r.intercept] lt 0.000001]
     assert[not fit[x, y, -1.0].ok]
+
+--- no penalty is least squares whatever the features: scikit-learn
+--- 1.9.1's `Ridge(alpha=0, solver='svd')` where they do not settle the
+--- coefficients, which had answered NaN (a feature twice, a column of
+--- ones, one row) or a number that said nothing (10.67 for a column of
+--- 0.1s in three rows)
+test no_penalty_is_least_squares[]
+    a = [0.0, 1.0, 2.0, 4.0, 5.0]
+    c = [1.0, 0.0, 2.0, 1.0, 3.0]
+    y = [1.0, 2.0, 4.0, 3.0, 7.0]
+    twins = for v in a
+        [v, v]
+    twin = fit[twins, y, 0.0]
+    assert[max[abs[twin.coef - 0.4709302325581395]] lt 0.000000000001]
+    assert[abs[twin.intercept - 1.13953488372093] lt 0.000000000001]
+    for flat in [1.0, 0.1]
+        rows = for v in a
+            [v, flat]
+        m = fit[rows, y, 0.0]
+        assert[abs[m.coef[0] - 0.9418604651162793] lt 0.000000000001 and m.coef[1] eq 0.0]
+        few = fit[[[0.0, flat], [1.0, flat], [2.0, flat]], [1.0, 2.0, 4.0], 0.0]
+        assert[abs[few.coef[0] - 1.5] lt 0.000000000001 and few.coef[1] eq 0.0]
+    dummies = fit[[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], y, 0.0]
+    assert[max[abs[dummies.coef - tensor[[-1.5, 1.0, 0.5]]]] lt 0.000000000001]
+    wide = fit[[[1.0, 0.0, 2.0], [0.0, 3.0, 1.0]], [1.0, 5.0], 0.0]
+    assert[max[abs[wide.coef - tensor[[-0.3636363636363636, 1.090909090909091, -0.36363636363636365]]]] lt 0.000000000001]
+    one = fit[[[1.0, 2.0]], [3.0], 0.0]
+    assert[one.coef eq [0.0, 0.0] and one.intercept eq 3.0]
+    --- a feature of 10^12 beside one of a hundredth hides neither (exact
+    --- arithmetic's coefficients), and a penalty still counts for the
+    --- third feature where the first two, one twice the other, do not feel it
+    far = for i in range[5]
+        [a[i] * 1000000000000.0, c[i] * 0.01]
+    both = fit[far, y, 0.0]
+    assert[abs[both.coef[0] * 1000000000000.0 - 0.5333333333333333] lt 0.000000001]
+    assert[abs[both.coef[1] - 113.33333333333333] lt 0.000001]
+    large = for i in range[5]
+        [a[i] * 100000000.0, a[i] * 200000000.0, c[i]]
+    third = fit[large, y, 1.0]
+    assert[abs[third.coef[2] - 0.8475073313782991] lt 0.000001]

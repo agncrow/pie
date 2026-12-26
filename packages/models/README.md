@@ -71,7 +71,9 @@ holds a target (or a class) for each.
   binary cross-entropy with its gradient by `grad`, nothing written out;
   its weights start from `seed`.
 - `ridge` solves (XᵀX + penalty·I) coef = Xᵀy on the centred inputs, the
-  intercept exact and unpenalised; `penalty = 0` is least squares.
+  intercept exact and unpenalised; `penalty = 0` is least squares, the
+  smallest coefficients taken where the features do not settle them (one that
+  does not vary, or is the sum of others, or more features than rows).
 - `knn` keeps the data and does the work when asked: Euclidean distance,
   the smaller class on a tie.
 - `bayes` fits one normal per feature per class, a variance floored so a
