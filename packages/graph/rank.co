@@ -9,9 +9,13 @@
 use math
 use graph
 
---- each node's rank, as a map from its name
+--- each node's rank, as a map from its name; an error of kind 'graph'
+--- where the ranks have not settled in `rounds`
 fn pagerank[g, damping = 0.85, rounds = 100, tolerance = 0.000001]
     n = len[g.names]
+    out = map[]
+    if n eq 0
+        return out
     out_weight = for i in range[n]
         total = 0.0
         for arc in g.arcs[i]
@@ -20,8 +24,9 @@ fn pagerank[g, damping = 0.85, rounds = 100, tolerance = 0.000001]
     x = for i in range[n]
         1.0 / n
     --- (iterated in order, each round from the last, until it settles)
+    settled = false
     tries = 0
-    while tries lt rounds
+    while tries lt rounds and not settled
         tries = tries + 1
         last = x
         x = for i in range[n]
@@ -32,37 +37,53 @@ fn pagerank[g, damping = 0.85, rounds = 100, tolerance = 0.000001]
                 dangle = dangle + last[i]
         dangle = damping * dangle
         for i in range[n]
-            for arc in g.arcs[i]
-                x[arc.to] = x[arc.to] + damping * last[i] * arc.weight / out_weight[i]
+            if out_weight[i] ne 0.0
+                for arc in g.arcs[i]
+                    x[arc.to] = x[arc.to] + damping * last[i] * arc.weight / out_weight[i]
         for i in range[n]
             x[i] = x[i] + dangle / n + (1.0 - damping) / n
         err = 0.0
         for i in range[n]
             err = err + abs[x[i] - last[i]]
-        if err lt n * tolerance
-            break
-    out = map[]
+        settled = err lt n * tolerance
+    if not settled
+        return error['graph: the ranks have not settled in `rounds` rounds', 'graph']
     for i in range[n]
         out = set[out, g.names[i], x[i]]
     return out
 
---- the share of a node's pairs of neighbours that are joined: 0 for a
---- node with fewer than two
+--- the share of a node's pairs of neighbours that are joined: 0 for a node
+--- with fewer than two. Where the graph is directed a neighbour counts once
+--- for each way it is joined to the node, and a pair for each way its two
+--- are joined (Fagiolo's count, networkx's)
 fn clustering[g, name]
     i = g.index[name]
-    nb = []
+    --- how many ways each neighbour is joined to the node
+    ways = map[]
     for arc in g.arcs[i]
-        if arc.to ne i and arc.to not in nb
-            nb = push[nb, arc.to]
-    k = len[nb]
-    if k lt 2
-        return 0.0
+        if arc.to ne i
+            ways[arc.to] = 1
+    if g.directed
+        for j in range[len[g.names]]
+            if j ne i and graph._place[g, j, i] gte 0
+                if j in ways
+                    ways[j] = 2
+                else
+                    ways[j] = 1
+    k = 0
+    both = 0
     joined = 0
-    for a in nb
+    for a in keys[ways]
+        k = k + ways[a]
+        if ways[a] eq 2
+            both = both + 1
         for arc in g.arcs[a]
-            if arc.to gt a and arc.to in nb
-                joined = joined + 1
-    return 2.0 * joined / (k * (k - 1))
+            if arc.to ne a and arc.to in ways
+                joined = joined + ways[a] * ways[arc.to]
+    pairs = k * (k - 1) - 2 * both
+    if pairs eq 0
+        return 0.0
+    return float[joined] / pairs
 
 --- each node's betweenness, as a map from its name
 fn betweenness[g]
@@ -92,9 +113,7 @@ fn betweenness[g]
                     queue = push[queue, w]
                 if dist[w] eq dist[v] + 1
                     sigma[w] = sigma[w] + sigma[v]
-                    row = preds[w]
-                    row = push[row, v]
-                    preds[w] = row
+                    preds[w] = push[preds[w], v]
         delta = for i in range[n]
             0.0
         while len[trail] gt 0
@@ -190,3 +209,37 @@ test measures_a_node_by_its_paths[]
     ca = closeness[arrows]
     assert[ca['a'] eq 0.0]
     assert[abs[ca['c'] - 2.0 / 3.0] lt 0.000000000001]
+
+--- a node whose arcs weigh nothing shares its rank with every node, as one
+--- with no arcs does (networkx 3.6.1's ranks); ranks that have not settled
+--- are an error, and a graph of no nodes has none
+test ranks_a_node_whose_arcs_weigh_nothing[]
+    g = graph.of_edges[[graph.Edge['a', 'b', 0.0], graph.Edge['b', 'c', 1.0], graph.Edge['c', 'b', 1.0]], true]
+    pr = pagerank[g]
+    assert[abs[pr['a'] - 0.06976769083996354] lt 0.000000000001]
+    assert[abs[pr['b'] - 0.46511615458001815] lt 0.000000000001]
+    swing = graph.of_edges[[graph.Edge['a', 'b', 1.0], graph.Edge['c', 'b', 1.0], graph.Edge['b', 'a', 1.0]], true]
+    soon = pagerank[swing, damping = 0.99, rounds = 5]
+    assert[not soon.ok]
+    assert[soon.kind eq 'graph']
+    late = pagerank[swing, damping = 0.99, rounds = 2000]
+    assert[abs[late['a'] - 0.49750344154385095] lt 0.000000000001]
+    assert[len[pagerank[graph.new[true]]] eq 0]
+
+--- a directed graph's clustering: a cycle's nodes a half, a node whose two
+--- neighbours are joined a half whichever of them came first, and one
+--- joined both ways to two of its three neighbours (networkx 3.6.1)
+test clusters_a_directed_graph[]
+    cycle = graph.of_edges[[graph.Edge['b', 'c', 1.0], graph.Edge['c', 'a', 1.0], graph.Edge['a', 'b', 1.0]], true]
+    for name in cycle.names
+        assert[clustering[cycle, name] eq 0.5]
+    for first in ['b', 'c']
+        h = graph.add_node[graph.new[true], first]
+        for edge in [graph.Edge['a', 'b', 1.0], graph.Edge['a', 'c', 1.0], graph.Edge['b', 'c', 1.0]]
+            h = graph.add[h, edge.a, edge.b, edge.weight]
+        assert[clustering[h, 'a'] eq 0.5]
+    g = graph.of_edges[[graph.Edge['b', 'c', 1.0], graph.Edge['c', 'a', 1.0], graph.Edge['a', 'b', 1.0], graph.Edge['a', 'c', 1.0], graph.Edge['a', 'd', 1.0], graph.Edge['d', 'a', 1.0]], true]
+    assert[clustering[g, 'a'] eq 0.125]
+    assert[clustering[g, 'b'] eq 1.0]
+    assert[clustering[g, 'c'] eq 0.5]
+    assert[clustering[g, 'd'] eq 0.0]

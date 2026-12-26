@@ -44,8 +44,8 @@ a node's arcs for each.
 | `paths` | `dijkstra[g, start]` | a `Reach`: `distance[r, name]` the shortest distance by the weights (an error of kind `'graph'` where not reached), `path[r, name]` the names from the start (empty where not reached), networkx's own where several are as short; an error of kind `'graph'` where a weight on the way is below zero |
 | | `spanning[g]` | a `Tree[edges, weight]`: Kruskal's minimum spanning tree of an undirected graph (a directed one is an error of kind `'graph'`), a forest where it is in pieces |
 | | `longest[g]` | the most arcs on any path of an acyclic graph (an error where there is a cycle) |
-| `rank` | `pagerank[g, damping = 0.85, rounds = 100, tolerance = 0.000001]` | a map from each name to its rank: the power iteration over the arcs' weights, a dangling node's share spread evenly, until the ranks move less than the tolerance per node |
-| | `clustering[g, name]` | the share of a node's pairs of neighbours that are joined |
+| `rank` | `pagerank[g, damping = 0.85, rounds = 100, tolerance = 0.000001]` | a map from each name to its rank: the power iteration over the arcs' weights, a dangling node's share spread evenly, until the ranks move less than the tolerance per node; an error of kind `'graph'` where they still move more after `rounds` |
+| | `clustering[g, name]` | the share of a node's pairs of neighbours that are joined; directed, each way a neighbour is joined to the node, and each way two neighbours are joined, counted for itself |
 | | `betweenness[g]` | a map from each name: the share of shortest paths (unweighted) through it, Brandes' count normalised by the pairs |
 | | `closeness[g]` | a map from each name: the inverse mean distance to it — along incoming arcs where the graph is directed — scaled by the share of nodes that reach it |
 
