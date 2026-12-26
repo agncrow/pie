@@ -86,6 +86,8 @@ fn fit[x, k, rounds]
     if k lt 1 or k gt n
         return error['mixture: k is between 1 and the number of samples (`n`), got `k`', 'mixture']
     groups = kmeans.fit[x, k, 10]
+    if not groups.ok
+        return error['mixture: x holds a NaN or an infinity', 'mixture']
     resp = for i in range[n]
         row = for j in range[k]
             0.0
@@ -166,3 +168,4 @@ test keeps_to_the_edges[]
     assert[abs[mean_of[[[5.0], [5.0]], faint, 0][0] - 5.0] lt 0.0001]
     assert[not fit[x, 7, 20].ok]
     assert[not fit[x, 0, 20].ok]
+    assert[not fit[[[0.0], [nan], [5.0], [5.1]], 2, 5].ok]
