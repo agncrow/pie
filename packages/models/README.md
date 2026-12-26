@@ -110,8 +110,9 @@ holds a target (or a class) for each.
   scikit-learn takes one by its own random order). See Against
   scikit-learn.
 - `prepare.divide` shuffles the rows from `seed` and holds `share` of them
-  out; `fit_scale`/`scale` standardise by the training rows' means and
-  spreads (a spread of zero read as one).
+  out, refusing a share that leaves a side with no row; `fit_scale`/`scale`
+  standardise by the training rows' means and spreads (a spread of zero read
+  as one).
 
 ```
 use models.regression

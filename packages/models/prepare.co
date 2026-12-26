@@ -25,14 +25,19 @@ fn shuffled[n]
         order[j] = held
     return order
 
---- `share` of the rows held out for testing, the rest for training
+--- `share` of the rows held out for testing, the rest for training, a row
+--- at least on each side
 fn divide[x, y, share, seed_n]
-    if share lte 0.0 or share gte 1.0
+    if not (share gt 0.0 and share lt 1.0)
         return error['divide: share is between 0 and 1 (got `share`)', 'divide']
-    seed[seed_n]
     n = len[y]
-    order = shuffled[n]
+    if len[x] ne n
+        return error['divide: a target for each row, got `len[x]` rows and `n` targets', 'divide']
     tests = int[round[float[n] * share]]
+    if tests lt 1 or tests gte n
+        return error['divide: `share` of `n` rows leaves a side with none', 'divide']
+    seed[seed_n]
+    order = shuffled[n]
     x_test = []
     y_test = []
     x_train = []
@@ -162,3 +167,28 @@ test shuffles_fairly[]
         counts[place]
     assert[sum[orders] eq 6000.0]
     assert[stats.chisq[orders, full[6, 1000.0]].p gt 0.001]
+
+--- every row is dealt once and keeps its target, the seed settles how,
+--- and a split that cannot be made is refused: 0.1 of three rows had left
+--- none to test on, 0.9 none to train on, and a target short had lost a row
+test deals_every_row_once[]
+    x = [[1.0, 10.0], [2.0, 20.0], [3.0, 30.0], [4.0, 40.0], [5.0, 50.0], [6.0, 60.0], [7.0, 70.0]]
+    y = [1, 2, 3, 4, 5, 6, 7]
+    firsts = []
+    for s in range[8]
+        d = divide[x, y, 0.3, s]
+        assert[len[d.y_test] eq 2 and len[d.y_train] eq 5]
+        dealt = []
+        for i in range[2]
+            assert[float[d.y_test[i]] eq d.x_test[i][0]]
+            dealt = push[dealt, d.y_test[i]]
+        for i in range[5]
+            assert[float[d.y_train[i]] eq d.x_train[i][0]]
+            dealt = push[dealt, d.y_train[i]]
+        assert[sort[dealt] eq y]
+        if d.y_test[0] not in firsts
+            firsts = push[firsts, d.y_test[0]]
+    assert[len[firsts] gt 2]
+    few = [[1.0], [2.0], [3.0]]
+    assert[not divide[few, [1, 2, 3], 0.1, 1].ok and not divide[few, [1, 2, 3], 0.9, 1].ok]
+    assert[not divide[few, [1, 2, 3], nan, 1].ok and not divide[few, [1, 2], 0.5, 1].ok]
