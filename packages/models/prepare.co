@@ -58,6 +58,16 @@ fn feature[x, j]
         float[r[j]]
     return out
 
+--- a feature's spread, or 1 where its values vary by no more than their
+--- own rounding, as scikit-learn's `StandardScaler` takes it
+fn spread_of[vals]
+    n = float[len[vals]]
+    v = stats.var[vals]
+    rounding = 0.0000000000000002220446049250313 * n
+    if v lte rounding * v + (rounding * mean[vals]) ^ 2.0
+        return 1.0
+    return sqrt[v]
+
 --- each feature's mean and spread over the rows (a spread of zero is
 --- read as one, so a constant feature stays constant)
 fn fit_scale[x]
@@ -65,7 +75,7 @@ fn fit_scale[x]
     means = for j in range[k]
         mean[feature[x, j]]
     spreads = for j in range[k]
-        max[stats.std[feature[x, j]], 0.000001]
+        spread_of[feature[x, j]]
     return Scale[tensor[means], tensor[spreads]]
 
 --- the rows of x standardised by the scale
@@ -192,3 +202,15 @@ test deals_every_row_once[]
     few = [[1.0], [2.0], [3.0]]
     assert[not divide[few, [1, 2, 3], 0.1, 1].ok and not divide[few, [1, 2, 3], 0.9, 1].ok]
     assert[not divide[few, [1, 2, 3], nan, 1].ok and not divide[few, [1, 2], 0.5, 1].ok]
+
+--- scikit-learn 1.9.1's `StandardScaler`: a small feature is scaled by its
+--- own spread (one of 8e-8 had been read as 1e-6), and one that does not
+--- vary by 1, so that a value it has not shown stands as far off as it is
+--- (a 6 after 5s had been a million spreads away)
+test scales_small_and_flat_features[]
+    s = fit_scale[[[0.0000001, 5.0, 0.1], [0.0000003, 5.0, 0.1], [0.0000002, 5.0, 0.1]]]
+    assert[abs[s.spreads[0] / 0.00000008164965809277259 - 1.0] lt 0.000000000001]
+    assert[s.spreads[1] eq 1.0 and s.spreads[2] eq 1.0]
+    z = flatten[scale[s, [[0.0000004, 6.0, 0.1]]]]
+    assert[abs[z[0] - 2.4494897427831783] lt 0.000000000001 and z[1] eq 1.0]
+    assert[abs[z[2]] lt 0.000000000001]
