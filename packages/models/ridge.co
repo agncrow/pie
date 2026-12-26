@@ -50,7 +50,7 @@ fn smallest[centred, yc, penalty]
     return flatten[transpose[parts[2]] * reshape[along, len[s], 1]]
 
 fn fit[x, y, penalty]
-    if penalty lt 0.0
+    if not (penalty gte 0.0)
         return error['ridge: penalty is 0 or more', 'ridge']
     means = column_means[x]
     rows = for r in x
@@ -59,9 +59,11 @@ fn fit[x, y, penalty]
     y_mean = mean[y]
     k = centred.shape[1]
     yc = reshape[tensor[y] - y_mean, len[y], 1]
-    gram = transpose[centred] * centred + eye[k] * penalty
+    gram = transpose[centred] * centred
+    light = penalty lte 0.0000000001 * max[diag[gram]]
+    gram = gram + eye[k] * penalty
     coef = zeros[k]
-    if penalty lte 0.0000000001 * max[diag[gram]] and not settled[gram]
+    if light and not settled[gram]
         coef = smallest[centred, yc, penalty]
     else
         coef = flatten[solve[gram, transpose[centred] * yc]]
@@ -128,3 +130,7 @@ test no_penalty_is_least_squares[]
         [a[i] * 100000000.0, a[i] * 200000000.0, c[i]]
     third = fit[large, y, 1.0]
     assert[abs[third.coef[2] - 0.8475073313782991] lt 0.000001]
+    --- and a penalty without end leaves nothing
+    held = fit[[[1.0], [2.0], [4.0]], [1.0, 2.0, 6.0], inf]
+    assert[held.coef eq [0.0] and held.intercept eq 3.0]
+    assert[not fit[twins, y, nan].ok]
