@@ -1,7 +1,10 @@
 --- A random forest for classes: `trees` decision trees, each grown on a
 --- bootstrap sample of the rows (drawn with replacement from `seed`, so a
---- fit is the same every run), answering the class most of them give.
---- `x` holds a row of features per sample, `y` an int class for each.
+--- fit is the same every run), answering the class most of them give. The
+--- rows alone are drawn: each split looks at every feature, as
+--- scikit-learn's forest does with `max_features = None` (by default its
+--- splits look at the square root of them, drawn anew each time). `x`
+--- holds a row of features per sample, `y` an int class for each.
 use math
 use tree
 
@@ -31,23 +34,9 @@ fn fit[x, y, trees, depth, seed_n]
 
 --- the class most trees give, the smaller class on a tie
 fn classify[f, r]
-    votes = map[]
-    for t in f.trees
-        c = tree.classify[t, r]
-        key = '`c`'
-        if key in votes
-            votes[key] = votes[key] + 1
-        else
-            votes[key] = 1
-    best = tree.classify[f.trees[0], r]
-    best_n = 0
-    for t in f.trees
-        c = tree.classify[t, r]
-        n = votes['`c`']
-        if n gt best_n or (n eq best_n and c lt best)
-            best = c
-            best_n = n
-    return best
+    votes = for t in f.trees
+        tree.classify[t, r]
+    return tree.majority[votes]
 
 --- two classes a tree separates on one feature: every tree of the forest
 --- agrees, and the forest is the same forest every run
@@ -61,3 +50,13 @@ test agrees_with_its_trees[]
     again = fit[x, y, 7, 3, 11]
     assert[classify[again, [2.4, 4.0]] eq classify[f, [2.4, 4.0]]]
     assert[not fit[x, y, 0, 3, 1].ok]
+
+--- a tree of one leaf, that answers `c`
+fn always[c]
+    return tree.Node[true, c, 0, 0.0, 0, 0]
+
+--- trees that disagree: the class most give, and the smaller where as many
+--- give one as the other
+test counts_the_votes[]
+    assert[classify[Forest[[always[5], always[-1], always[5]]], [0.0]] eq 5]
+    assert[classify[Forest[[always[5], always[-1], always[5], always[-1]]], [0.0]] eq -1]

@@ -100,7 +100,10 @@ holds a target (or a class) for each.
   `k` at most the fewer of the samples and the features; `explained` is each
   component's share of the variance. A component's sign is the
   decomposition's, and may be the opposite of scikit-learn's.
-- `forest` grows each tree on a bootstrap sample drawn from `seed`.
+- `forest` grows each tree on a bootstrap sample drawn from `seed`, each
+  split looking at every feature (scikit-learn's `max_features = None`),
+  and answers the class most trees give, where scikit-learn averages the
+  trees' shares of each class.
 - `boost` fits as scikit-learn's `GradientBoostingRegressor` and
   `GradientBoostingClassifier` do: each stage's tree is fitted to the
   negative gradient of the loss at the sum so far — the squared error for
