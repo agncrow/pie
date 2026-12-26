@@ -22,13 +22,17 @@ fn _squares[t]
     d = t - mean[t]
     return sum[d .* d]
 
---- `median[x]`: the middle value, or the mean of the two middle ones
+--- `median[x]`: the middle value, or the mean of the two middle ones; NaN
+--- where the values hold one
 fn median[x]
     x_t = tensor[x]
     n = len[x_t]
     if n eq 0
         return nan
     s = flatten[sort[x_t]]
+    --- a NaN sorts last, where it had stood for the largest number
+    if s[n - 1] ne s[n - 1]
+        return nan
     if n % 2 eq 1
         return s[n / 2]
     return (s[n / 2 - 1] + s[n / 2]) / 2.0
@@ -47,15 +51,17 @@ fn std[x]
     return sqrt[var[x_t]]
 
 --- `percentile[x, p]`: the p-th percentile, 0 to 100, interpolated
---- between the two values it falls between
+--- between the two values it falls between; NaN where the values hold one
 fn percentile[x, p]
     x_t = tensor[x]
-    if p lt 0.0 or p gt 100.0
+    if not (p gte 0.0 and p lte 100.0)
         halt['percentile: p is a percent, from 0 to 100 (got `p`)']
     n = len[x_t]
     if n eq 0
         return nan
     s = flatten[sort[x_t]]
+    if s[n - 1] ne s[n - 1]
+        return nan
     if p eq 0.0
         return s[0]
     if p eq 100.0
@@ -103,7 +109,8 @@ fn corr[x, y]
     sy = std[y_t]
     if sx eq 0.0 or sy eq 0.0 or _flat[x_t] or _flat[y_t]
         return nan
-    return c / (sx * sy)
+    --- the rounding of a perfect line had passed 1 by a digit or two
+    return max[-1.0, min[1.0, c / (sx * sy)]]
 
 --- `linreg[x, y]`: the line y = slope · x + intercept through two series
 --- of one length, with its r² (1 where y does not vary: the line meets
@@ -128,12 +135,14 @@ fn linreg[x, y]
         return map[slope = nan, intercept = my, r2 = nan]
     slope = ss_xy / ss_xx
     intercept = my - slope * mx
-    residual = y_t - (x_t * slope + intercept)
+    --- the residuals about the means: at an x of 10^12 the line's own
+    --- numbers have lost the digits a residual is made of
+    residual = dy - dx * slope
     ss_res = sum[residual .* residual]
     ss_tot = _squares[y_t]
     r2 = 1.0
     if ss_tot ne 0.0
-        r2 = 1.0 - ss_res / ss_tot
+        r2 = max[0.0, 1.0 - ss_res / ss_tot]
     return map[slope = slope, intercept = intercept, r2 = r2]
 
 --- `ttest[x, y]`: Welch's two-sample t-test — the statistic `t` and the
@@ -438,3 +447,34 @@ test a_constant_has_no_spread[]
         assert[apart.f eq inf and apart.p eq 0.0]
         k = kstest[flat, 'normal']
         assert[k.d ne k.d and k.p ne k.p]
+
+--- a NaN among the values is the answer, as numpy's `median` and
+--- `percentile` give it back: it sorts last, and had been counted as the
+--- largest number (the median of 1, 2 and NaN was 2)
+test a_nan_passes_through[]
+    for xs in [[1.0, 2.0, nan], [nan, 1.0, 2.0], [2.0, nan, 1.0]]
+        m = median[xs]
+        assert[m ne m]
+        for p in [0.0, 50.0, 100.0]
+            q = percentile[xs, p]
+            assert[q ne q]
+
+--- a correlation keeps within -1 and 1 and an r² within 0 and 1 past any
+--- rounding (a perfect line's had come out 1.0000000000000004), and the r²
+--- is the same wherever the x's start: scipy 1.18.1's `linregress` answers
+--- 0.7844897959183674 for these at 10^12
+test a_share_keeps_its_bounds[]
+    seed[4]
+    for t in range[300]
+        x = randn[3 + t % 9]
+        up = corr[x, x * 3.0 + 1.0]
+        down = corr[x, 2.0 - x * 7.0]
+        assert[up lte 1.0 and up gt 0.999999999 and down gte -1.0 and down lt -0.999999999]
+        y = randn[3 + t % 9]
+        dx = x - mean[x]
+        dy = y - mean[y]
+        apart = linreg[x, dy - dx * (sum[dx .* dy] / sum[dx .* dx])].r2
+        assert[apart gte 0.0 and apart lt 0.000000001]
+    far = tensor[[0.0, 1.0, 2.0, 3.0, 4.0, 5.0]] + 1000000000000.0
+    line = linreg[far, [0.0, 1.0, 3.0, 2.0, 5.0, 4.0]]
+    assert[abs[line.r2 - 0.7844897959183674] lt 0.0000000000001]
