@@ -6,7 +6,10 @@
 --- model, `scorer` one of (model, x, y) answering a number — `fit_ridge`
 --- and `score_ridge` below are the shape they take. `search` does it for
 --- each candidate value, `fitter` taking the value third, and answers the
---- best. `x` holds a row of features per sample, `y` a target for each.
+--- best, which is the one of the greatest score: hand it an error (`rmse`)
+--- as its negative. A candidate scored NaN is never the best of others that
+--- have a score, and the first of a tie is taken. `x` holds a row of
+--- features per sample, `y` a target for each.
 use math, prepare, ridge, metrics
 
 struct Held [x_train, y_train, x_test, y_test]
@@ -34,6 +37,8 @@ fn crossval[x, y, folds, seed_n, fitter, scorer]
     n = len[y]
     if folds lt 2 or folds gt n
         return error['crossval: folds is between 2 and the number of rows (`n`), got `folds`', 'crossval']
+    if len[x] ne n
+        return error['crossval: a target for each row, got `len[x]` rows and `n` targets', 'crossval']
     seed[seed_n]
     order = prepare.shuffled[n]
     scores = []
@@ -43,11 +48,23 @@ fn crossval[x, y, folds, seed_n, fitter, scorer]
         scores = push[scores, scorer[m, h.x_test, h.y_test]]
     return Folds[scores, mean[scores]]
 
+--- the place of the greatest score, the first of a tie: one that is NaN
+--- only where every one is
+fn best_of[scores]
+    best = 0
+    for i in range[len[scores]]
+        unscored = scores[best] ne scores[best] and scores[i] eq scores[i]
+        if unscored or scores[i] gt scores[best]
+            best = i
+    return best
+
 --- each candidate's mean score over the folds, and the best of them
 fn search[x, y, folds, seed_n, candidates, fitter, scorer]
     n = len[y]
     if folds lt 2 or folds gt n
         return error['search: folds is between 2 and the number of rows (`n`), got `folds`', 'search']
+    if len[x] ne n
+        return error['search: a target for each row, got `len[x]` rows and `n` targets', 'search']
     if len[candidates] eq 0
         return error['search: no candidates to try', 'search']
     seed[seed_n]
@@ -60,7 +77,7 @@ fn search[x, y, folds, seed_n, candidates, fitter, scorer]
             m = fitter[h.x_train, h.y_train, v]
             total = total + scorer[m, h.x_test, h.y_test]
         scores = push[scores, total / folds]
-    best = argmax[tensor[scores]]
+    best = best_of[scores]
     return Search[candidates[best], scores[best], scores]
 
 --- the shape `fitter` and `scorer` take, for ridge regression scored by r²
@@ -87,3 +104,35 @@ test scores_held_out_rows[]
     assert[s.best eq 0.01]
     assert[len[s.scores] eq 3]
     assert[not crossval[x, y, 1, 1, fit_ridge, score_ridge].ok]
+
+--- scikit-learn 1.9.1's `GridSearchCV` ranks a candidate scored nan last,
+--- and takes the first of a tie, or of none that scored: a first candidate
+--- scored NaN had been the best of three
+test a_score_of_nan_is_not_the_best[]
+    x = [[0.0, 1.0], [1.0, 0.0], [2.0, 1.0], [3.0, 1.0], [4.0, 0.0], [5.0, 0.0]]
+    y = [1.0, 3.1, 4.9, 7.2, 8.8, 11.1]
+    --- (a ridge of two features and an infinite penalty is NaN)
+    s = search[x, y, 3, 1, [inf, 1.0, 0.01], fit_ridge_with, score_ridge]
+    assert[s.scores[0] ne s.scores[0]]
+    assert[s.best eq 0.01 and s.score eq s.scores[2]]
+    assert[best_of[[nan, 1.0, 2.0]] eq 2 and best_of[[1.0, nan, 2.0]] eq 2]
+    assert[best_of[[nan, 2.0, 1.0]] eq 1 and best_of[[2.0, 1.0, nan]] eq 0]
+    assert[best_of[[nan, nan]] eq 0 and best_of[[1.0, 3.0, 3.0]] eq 1]
+    assert[best_of[[-3.0, -1.0, -2.0]] eq 1 and best_of[[5.0]] eq 0]
+
+--- each row is held out once, whatever the folds leave over, and rows
+--- without a target are refused, where they had been left out
+test holds_out_each_row_once[]
+    x = [[0.0], [1.0], [2.0], [3.0], [4.0], [5.0], [6.0], [7.0], [8.0], [9.0], [10.0]]
+    y = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    order = prepare.shuffled[11]
+    out = []
+    for part in range[4]
+        h = held_out[x, y, order, 4, part]
+        assert[len[h.y_test] eq [3, 3, 3, 2][part] and len[h.y_train] eq 11 - len[h.y_test]]
+        for i in range[len[h.y_test]]
+            assert[h.x_test[i][0] eq h.y_test[i]]
+            out = push[out, h.y_test[i]]
+    assert[sort[out] eq y]
+    assert[not crossval[x, [1.0, 2.0, 3.0], 3, 1, fit_ridge, score_ridge].ok]
+    assert[not search[x, [1.0, 2.0, 3.0], 3, 1, [0.1, 1.0], fit_ridge_with, score_ridge].ok]

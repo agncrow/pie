@@ -109,6 +109,9 @@ holds a target (or a class) for each.
   many nodes another feature split just as well (the first is taken;
   scikit-learn takes one by its own random order). See Against
   scikit-learn.
+- `crossval.search` answers the candidate of the greatest score, so an error
+  (`rmse`) is handed as its negative; one scored NaN is never the best of
+  others that have a score.
 - `prepare.divide` shuffles the rows from `seed` and holds `share` of them
   out, refusing a share that leaves a side with no row; `fit_scale`/`scale`
   standardise by the training rows' means and spreads (a spread of zero read
