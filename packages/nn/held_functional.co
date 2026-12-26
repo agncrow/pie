@@ -40,16 +40,12 @@ fn probe[name, d, x1, x2, x3, x4, c]
 
 --- a case's row: its value, then the gradient of its first `wrt` inputs
 fn row_of[name, listed, wrt, given]
-    names = split[listed, ' ']
-    x1 = given[names[0]]
-    x2 = given[names[1]]
-    x3 = given[names[2]]
-    x4 = given[names[3]]
-    d = Dims[x1.dims, x2.dims, x3.dims, x4.dims]
-    row = applied[name, d, x1.values, x2.values, x3.values, x4.values]
+    ins = held_rows.named_inputs[listed, given]
+    d = Dims[ins[0].dims, ins[1].dims, ins[2].dims, ins[3].dims]
+    row = applied[name, d, ins[0].values, ins[1].values, ins[2].values, ins[3].values]
     if wrt eq 0
         return row
-    gs = grad[probe][name, d, x1.values, x2.values, x3.values, x4.values, held_rows.weights_for[len[row]]]
+    gs = grad[probe][name, d, ins[0].values, ins[1].values, ins[2].values, ins[3].values, held_rows.weights_for[len[row]]]
     for i in range[wrt]
         row = concat[row, math.flatten[gs[i]]]
     return row

@@ -123,6 +123,26 @@ refusal('sdpa_mask_turned', 'F.scaled_dot_product_attention[math.ones[2, 3, 4], 
 refusal('sdpa_mask_flat', 'F.scaled_dot_product_attention[math.ones[2, 3, 4], math.ones[2, 5, 4], math.ones[2, 5, 4], attn_mask = math.zeros[15]]', 'the mask [15] does not broadcast to [2, 3, 5]',
         lambda: F.scaled_dot_product_attention(torch.ones(2, 3, 4), torch.ones(2, 5, 4), torch.ones(2, 5, 4), torch.zeros(15)))
 
+# normalizations of a shape that is not the input's last axes, and of one
+# number by itself
+refusal('layer_norm_shape', 'F.layer_norm[math.ones[3, 4], [3]]', 'the normalized shape [3] is not the last axes of x [3, 4]', lambda: F.layer_norm(torch.ones(3, 4), [3]))
+refusal('layer_norm_shape_of_two', 'F.layer_norm[math.ones[3, 3, 4], [2, 6]]', 'the normalized shape [2, 6] is not the last axes of x [3, 3, 4]', lambda: F.layer_norm(torch.ones(3, 3, 4), [2, 6]))
+refusal('layer_norm_no_shape', 'F.layer_norm[math.ones[3, 4], []]', 'the normalized shape [] is not the last axes of x [3, 4]', lambda: F.layer_norm(torch.ones(3, 4), []))
+refusal('rms_norm_shape', 'F.rms_norm[math.ones[3, 4], [3]]', 'the normalized shape [3] is not the last axes of x [3, 4]', lambda: F.rms_norm(torch.ones(3, 4), [3]))
+refusal('batch_norm_one_value', 'F.batch_norm[math.ones[1, 3], math.zeros[3], math.ones[3], training = true]', 'batch_norm: expected more than 1 value per channel when training, got input size [1, 3]', lambda: F.batch_norm(torch.ones(1, 3), torch.zeros(3), torch.ones(3), training=True))
+refusal('group_norm_one_value', 'F.group_norm[math.ones[1, 6], 6]', 'group_norm: expected more than 1 value per channel when training, got input size [1, 6]', lambda: F.group_norm(torch.ones(1, 6), 6))
+refusal('instance_norm_one_value', 'F.instance_norm[math.ones[2, 3, 1]]', 'instance_norm: expected more than 1 value per channel when training, got input size [2, 3, 1]', lambda: F.instance_norm(torch.ones(2, 3, 1)))
+
+# a cell's step of another width than its weights', or of fewer states than
+# rows
+for name, outs in [('rnn_tanh_cell', 3), ('rnn_relu_cell', 3), ('gru_cell', 9)]:
+    step = getattr(torch, name)
+    refusal(name + '_input', 'F.%s[math.ones[2, 6], math.ones[3, 3], math.ones[%d, 4], math.ones[%d, 3]]' % (name, outs, outs), name + ': the input is [2, 6], and its weight takes rows of 4', lambda step=step, outs=outs: step(torch.ones(2, 6), torch.ones(3, 3), torch.ones(outs, 4), torch.ones(outs, 3)))
+    refusal(name + '_state', 'F.%s[math.ones[2, 4], math.ones[3, 2], math.ones[%d, 4], math.ones[%d, 3]]' % (name, outs, outs), name + ': the state is [3, 2], and its weight takes rows of 3', lambda step=step, outs=outs: step(torch.ones(2, 4), torch.ones(3, 2), torch.ones(outs, 4), torch.ones(outs, 3)))
+    refusal(name + '_batch', 'F.%s[math.ones[2, 4], math.ones[1, 3], math.ones[%d, 4], math.ones[%d, 3]]' % (name, outs, outs), name + ': the input is [2, 4] and the state [1, 3]', lambda step=step, outs=outs: step(torch.ones(2, 4), torch.ones(1, 3), torch.ones(outs, 4), torch.ones(outs, 3)))
+refusal('lstm_cell_batch', 'F.lstm_cell[math.ones[2, 4], math.ones[2, 3], math.ones[1, 3], math.ones[12, 4], math.ones[12, 3]].h', 'lstm_cell: the input is [2, 4] and the state [1, 3]', lambda: torch.lstm_cell(torch.ones(2, 4), (torch.ones(2, 3), torch.ones(1, 3)), torch.ones(12, 4), torch.ones(12, 3)))
+refusal('lstm_cell_input', 'F.lstm_cell[math.ones[2, 6], math.ones[3, 3], math.ones[3, 3], math.ones[12, 4], math.ones[12, 3]].h', 'lstm_cell: the input is [2, 6], and its weight takes rows of 4', lambda: torch.lstm_cell(torch.ones(2, 6), (torch.ones(3, 3), torch.ones(3, 3)), torch.ones(12, 4), torch.ones(12, 3)))
+
 rows = []
 for name, fn, names, wrt, within in cases:
     leaves = [inputs[n].clone().requires_grad_(k < wrt) for k, n in enumerate(names)]

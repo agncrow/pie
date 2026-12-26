@@ -28,6 +28,13 @@ fn inputs[]
     out['none'] = Input[math.zeros[1], [1]]
     return out
 
+--- a case's inputs by the names its row lists
+fn named_inputs[listed, given]
+    out = []
+    for n in split[listed, ' ']
+        out = push[out, given[n]]
+    return out
+
 --- the weights a case's value is summed with: whole eighths, as the
 --- reference's
 fn weights_for[n]

@@ -37,15 +37,15 @@ fn summed[name, layer, dx, dy, theta, x, y, noise, c]
 --- each input, the dropouts drawn after the parameters
 fn row_of[name, listed, given, seeded]
     layer = layer_of[name]
-    names = split[listed, ' ']
-    x = given[names[0]]
-    y = given[names[1]]
+    ins = held_rows.named_inputs[listed, given]
+    x = ins[0]
+    y = ins[1]
     drawn = nn.parameters[layer, rng.manual_seed[seeded]]
     noise = nn.dropout_noise[layer, drawn.generator, shapes.laid[x.values, x.dims], shapes.laid[y.values, y.dims]].values
     value = valued[name, layer, x.dims, y.dims, drawn.values, x.values, y.values, noise]
     gs = grad[summed][name, layer, x.dims, y.dims, drawn.values, x.values, y.values, noise, held_rows.weights_for[len[value]]]
     row = concat[concat[value, math.flatten[gs[0]]], math.flatten[gs[1]]]
-    if names[1] eq 'none'
+    if split[listed, ' '][1] eq 'none'
         return row
     return concat[row, math.flatten[gs[2]]]
 
