@@ -3,7 +3,7 @@
 --- =====================================================
 
 use math
-use math.nn
+use nn.functional as F
 
 --- =====================================================
 --- Part 1: Linear Regression with Automatic Gradients
@@ -59,20 +59,21 @@ i = 0
 while i lt 10000
   --- forward pass
   z1 = x * w1 + b1
-  h = sigmoid[z1]
+  h = F.sigmoid[z1]
   z2 = h * w2 + b2
-  pred = sigmoid[z2]
-  loss = mse[pred, y]
+  pred = F.sigmoid[z2]
+  loss = F.mse_loss[pred, y]
 
-  --- backward pass (chain rule)
+  --- backward pass (chain rule); dpred holds the mean's 1 / 4, so a
+  --- bias's gradient is the sum over the batch
   dpred = (pred - y) * 0.5
   dz2 = dpred .* pred .* (1 - pred)
   dw2 = transpose[h] * dz2
-  db2 = reshape[sum_batch * dz2, 1] * 0.25
+  db2 = reshape[sum_batch * dz2, 1]
   dh = dz2 * transpose[w2]
   dz1 = dh .* h .* (1 - h)
   dw1 = transpose[x] * dz1
-  db1 = reshape[sum_batch * dz1, 4] * 0.25
+  db1 = reshape[sum_batch * dz1, 4]
 
   --- gradient descent update
   w1 = w1 - lr * dw1
@@ -87,10 +88,10 @@ while i lt 10000
 
 --- final predictions
 z1 = x * w1 + b1
-h = sigmoid[z1]
+h = F.sigmoid[z1]
 z2 = h * w2 + b2
-pred = sigmoid[z2]
+pred = F.sigmoid[z2]
 log['']
 log['predictions (target [0, 1, 1, 0]):']
 log[pred]
-log['final loss: `mse[pred, y]`']
+log['final loss: `F.mse_loss[pred, y]`']
