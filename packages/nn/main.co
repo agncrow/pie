@@ -1863,16 +1863,28 @@ fn param[model, theta, path]
 
 --- with_param[model, theta, path, value]: theta with the parameter of that
 --- name given value's numbers (an nn.init tensor, a trained one), the
---- rest as they are
+--- rest as they are: a value laid in the parameter's sizes, or a vector of
+--- its numbers in order
 fn with_param[model, theta, path, value]
     for p in named[model]
         if p.path eq path
-            n = shapes.product[p.dims]
-            given = m.flatten[value]
-            if len[given] ne n
-                halt['`path` holds `n` numbers, and the value given has `len[given]`']
-            return concat[concat[slice[theta, 0, p.at], given], slice[theta, p.at + n, len[theta]]]
+            why = _misfit[p, (m.zeros[1] + value).shape]
+            if why ne ''
+                halt[why]
+            return concat[concat[slice[theta, 0, p.at], m.flatten[value]], slice[theta, p.at + shapes.product[p.dims], len[theta]]]
     halt['no parameter `path` in a `model.form` layer']
+
+--- why a value of sizes `dims` is not the parameter p's, or nothing where
+--- it is: another number of numbers, or as many laid in other axes, a
+--- weight turned round (PyTorch's size mismatch). A vector is the
+--- parameter's numbers in order
+fn _misfit[p, dims]
+    n = shapes.product[p.dims]
+    if shapes.product[dims] ne n
+        return '`p.path` holds `n` numbers, and the value given has `shapes.product[dims]`'
+    if len[dims] gt 1 and not (dims eq p.dims)
+        return 'size mismatch for `p.path`: the parameter is laid `str[p.dims]`, and the value given `str[dims]`'
+    return ''
 
 --- the parameters --------------------------------------------------------------
 
@@ -2256,18 +2268,18 @@ fn state[model, theta]
     return out
 
 --- from_state[model, given]: theta from parameters by name, as PyTorch's
---- load_state_dict reads them: each named one present, of its number of
---- numbers
+--- load_state_dict reads them: each named one present, laid in its sizes
+--- (or a vector of its numbers in order). A name the model does not have
+--- is passed over, as load_state_dict with strict = False passes it
 fn from_state[model, given]
     out = m.zeros[0]
     for p in named[model]
         if not (p.path in given)
             halt['no parameter `p.path` in the state given']
-        t = m.flatten[given[p.path]]
-        n = shapes.product[p.dims]
-        if len[t] ne n
-            halt['`p.path` holds `len[t]` numbers, and the model takes `n`']
-        out = concat[out, t]
+        why = _misfit[p, (m.zeros[1] + given[p.path]).shape]
+        if why ne ''
+            halt[why]
+        out = concat[out, m.flatten[given[p.path]]]
     return out
 
 --- training --------------------------------------------------------------------
@@ -2389,3 +2401,21 @@ test a_layer_refuses_options_that_say_two_things[]
     _unfit[upsample[size = 3, scale_factor = 2.0], [1, 2, 6]] eq 'upsample: only one of size or scale_factor should be defined'
     _unfit[upsample[size = 3], [1, 2, 6]] eq ''
     _unfit[upsample[scale_factor = 2.0], [1, 2, 6]] eq ''
+
+--- a value given for a parameter is laid in its sizes, or is a vector of
+--- its numbers: PyTorch 2.8's load_state_dict refuses a weight turned
+--- round (size mismatch for 0.weight), which holds as many numbers and was
+--- read in the wrong order
+test a_weight_turned_round_is_refused[]
+    weight = Named['0.weight', 0, [2, 3]]
+    _misfit[weight, [3, 2]] eq 'size mismatch for 0.weight: the parameter is laid [2, 3], and the value given [3, 2]'
+    _misfit[weight, [1, 2, 3]] ne ''
+    _misfit[weight, [2, 3]] eq ''
+    _misfit[weight, [6]] eq ''
+    _misfit[weight, [5]] eq '0.weight holds 6 numbers, and the value given has 5'
+    _misfit[Named['0.bias', 6, [2]], [2, 1]] ne ''
+    model = linear[3, 2]
+    theta = m.arange[0.0, 8.0, 1.0]
+    from_state[model, state[model, theta]] eq theta
+    from_state[model, map[weight = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0], bias = [6.0, 7.0]]] eq theta
+    with_param[model, theta, 'weight', [[5.0, 4.0, 3.0], [2.0, 1.0, 0.0]]] eq m.tensor[[5.0, 4.0, 3.0, 2.0, 1.0, 0.0, 6.0, 7.0]]
