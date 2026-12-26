@@ -78,8 +78,7 @@ noise of eight seeds.
 PySR's Julia runs its evolution some seventy times faster per step, so
 its default budget (380 cycles) costs it under a second where Crow's
 compiled search takes a minute and a half; the interpreter is ten times
-slower again. Where the two differ in what they find, PySR's constant
-optimiser (BFGS with gradients) and its adaptive parsimony are the likely
-reasons: Crow's optimiser steps along central differences, and the
-frequency term is not implemented. Crow's search is the place to spend a
-compiled program's time, not the interpreter's.
+slower again. Where the two differ in what they find, PySR's adaptive
+parsimony is a likely reason: the frequency term is not implemented.
+Crow's search is the place to spend a compiled program's time, not the
+interpreter's.

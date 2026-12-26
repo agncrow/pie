@@ -81,15 +81,6 @@ fn put_member[items, i, item]
 fn put_flag[items, i, item]
     return concat[slice[items, 0, i], concat[[item], slice[items, i + 1, len[items]]]]
 
-fn put_number[items, i, item]
-    out = []
-    for j in range[len[items]]
-        if j eq i
-            out = push[out, item]
-        else
-            out = push[out, items[j]]
-    return out
-
 fn put_group[items, i, item]
     return concat[slice[items, 0, i], concat[[item], slice[items, i + 1, len[items]]]]
 
@@ -247,59 +238,82 @@ fn evolve[population, d, o, nfeatures, temperature, clock]
 fn loss_with[t, d, found]
     return loss_of[expr.with_constants[t, found], d]
 
---- the constants of a tree fitted: gradient steps with a backtracking
---- line search, the gradient by central differences; from the constants
---- as they are, then from two perturbed starts (PySR optimises by BFGS,
---- eight iterations, two restarts); the best of the three
+--- the loss's gradient in the constants, by central differences (0 where
+--- a side has no loss)
+fn loss_gradient[t, d, cur]
+    g = []
+    for i in range[len[cur]]
+        h = 0.000001 * (abs[cur[i]] + 1.0)
+        up = cur
+        up[i] = cur[i] + h
+        down = cur
+        down[i] = cur[i] - h
+        lu = loss_with[t, d, up]
+        ld = loss_with[t, d, down]
+        if lu ne lu or ld ne ld
+            g = push[g, 0.0]
+        else
+            g = push[g, (lu - ld) / (2.0 * h)]
+    return tensor[g]
+
+--- the constants of a tree fitted as PySR fits them: eight iterations of
+--- BFGS with a backtracking line search, from the constants as they are
+--- and from two starts drawn about them; the best of the three
 fn optimize_constants[t, d]
     start = expr.constants_of[t]
     k = len[start]
     if k eq 0
         return t
-    best = start
-    best_l = loss_with[t, d, start]
+    best = tensor[start]
+    best_l = loss_with[t, d, best]
     if best_l ne best_l
         return t
     for restart in range[3]
-        cur = []
-        for i in range[k]
-            if restart eq 0
-                cur = push[cur, start[i]]
-            else
-                cur = push[cur, best[i] * (1.0 + 0.1 * expr.normal_draw[])]
+        cur = tensor[start]
+        if restart gt 0
+            cur = cur .* (1.0 + 0.5 * randn[k])
         cur_l = loss_with[t, d, cur]
-        if cur_l ne cur_l
-            cur_l = inf
-        --- (descended in order, each step from the last, until none improves)
         tries = 0
+        if cur_l ne cur_l
+            tries = 8
+        g = loss_gradient[t, d, cur]
+        inverse = eye[k]
         while tries lt 8
             tries = tries + 1
-            g = []
-            for i in range[k]
-                h = 0.000001 * (abs[cur[i]] + 1.0)
-                up = put_number[cur, i, cur[i] + h]
-                down = put_number[cur, i, cur[i] - h]
-                lu = loss_with[t, d, up]
-                ld = loss_with[t, d, down]
-                if lu ne lu or ld ne ld
-                    g = push[g, 0.0]
-                else
-                    g = push[g, (lu - ld) / (2.0 * h)]
+            way = flatten[inverse * reshape[g, k, 1]] * -1.0
+            slope = dot[way, g]
+            if not (slope lt 0.0)
+                inverse = eye[k]
+                way = g * -1.0
+                slope = dot[way, g]
+                if slope eq 0.0
+                    break
+            --- the step shortened to the least of the parabola through what
+            --- is known, to a half at most and a tenth at least
             step = 1.0
-            improved = false
-            while step gt 0.0000001 and not improved
-                trial = []
-                for i in range[k]
-                    trial = push[trial, cur[i] - step * g[i]]
+            trial = cur + way
+            tl = loss_with[t, d, trial]
+            while not (tl lt cur_l) and step gt 10.0 ^ -40.0
+                shorter = 0.1
+                if tl eq tl
+                    shorter = min[0.5, max[0.1, 0.0 - slope * step / (2.0 * (tl - cur_l - slope * step))]]
+                step = step * shorter
+                trial = cur + step * way
                 tl = loss_with[t, d, trial]
-                if tl eq tl and tl lt cur_l
-                    cur = trial
-                    cur_l = tl
-                    improved = true
-                else
-                    step = step / 2.0
-            if not improved
+            if not (tl lt cur_l)
                 break
+            --- BFGS's inverse of the Hessian, from the step and the change
+            --- of the gradient along it
+            g_trial = loss_gradient[t, d, trial]
+            s = reshape[trial - cur, k, 1]
+            u = reshape[g_trial - g, k, 1]
+            su = sum[s .* u]
+            if su gt 0.0
+                hu = inverse * u
+                inverse = inverse + (1.0 + sum[u .* hu] / su) / su * (s * transpose[s]) - (hu * transpose[s] + s * transpose[hu]) / su
+            cur = trial
+            cur_l = tl
+            g = g_trial
         if cur_l lt best_l
             best = cur
             best_l = cur_l
@@ -472,6 +486,17 @@ fn equation_at[f, complexity]
             return rows.equation[i]
     return error['symbolic: no equation of complexity `complexity` on the front', 'symbolic']
 
+--- forty samples of y = 2.5 x0^2 - sin(x1)
+fn _samples[]
+    x = []
+    y = []
+    for i in range[40]
+        a = float[i] / 10.0 - 2.0
+        b = float[(i * 7) % 40] / 10.0 - 2.0
+        x = push[x, [a, b]]
+        y = push[y, 2.5 * a * a - sin[b]]
+    return Data[x, y, 0.0, 40]
+
 --- a known formula is found: y = 2.5 x0^2 - sin(x1) on a small dataset, the
 --- front's best equation predicts it closely, and the frame has PySR's
 --- columns; at complexity 4 the x0² term, scaled outside the square or
@@ -497,3 +522,27 @@ test the_search_finds_a_known_formula[]
     p = predict[f, x]
     assert[len[p] eq 40]
     assert[f.best gte 0]
+
+--- constants are fitted whatever the size of the features: a line is found
+--- to the last digits, as PySR 2.6.2's optimize_constants finds it from
+--- the same start (a loss of 1e-17 or less from features to 0.001 up to
+--- 1e6), and 1.8 sin(1.6 x) - 0.7 to a loss of 1e-12 (PySR: 1.3e-13)
+test fits_constants_to_features_of_any_size[]
+    seed[1]
+    line = expr.binary['+', expr.binary['*', expr.constant[1.0], expr.feature[0]], expr.constant[1.0]]
+    for scale in [0.001, 1.0, 10000.0, 1000000.0]
+        x = []
+        y = []
+        for i in range[40]
+            a = scale * (float[i] / 40.0 + 0.1)
+            x = push[x, [a]]
+            y = push[y, 3.7 * a + 12.0]
+        d = data_of[x, y]
+        l = loss_of[optimize_constants[line, d], d]
+        assert[l lt 0.000000000001, 'features to `scale`: a loss of `l`']
+    k = _samples[]
+    y = for row in k.cols
+        1.8 * sin[1.6 * row[0]] - 0.7
+    d = data_of[k.cols, y]
+    wave = expr.binary['+', expr.binary['*', expr.constant[1.0], expr.unary['sin', expr.binary['*', expr.constant[1.0], expr.feature[0]]]], expr.constant[0.5]]
+    assert[loss_of[optimize_constants[wave, d], d] lt 0.000000000001]
