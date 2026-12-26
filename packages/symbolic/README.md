@@ -10,7 +10,7 @@ loss, score and equation, as PySR's `equations_`. The search is serial and
 seeded: the same answer every run, in both `crow run -i` and `crow run`.
 
 ```
-deps = map[symbolic = 'github.com/agncrow/crow/packages/symbolic@main']
+deps = map[symbolic = 'github.com/agncrow/pie/packages/symbolic@v0.1.0']
 ```
 
 ## The search

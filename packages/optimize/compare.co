@@ -1,7 +1,7 @@
 --- The package held against scipy.optimize: a folder holding
---- reference.csv (written by opt_bench.py beside the README) with scipy's
---- answer for each case and method — the point, its value, the
---- iterations and the calls — and, for each, how far this package's
+--- reference.csv (reference/expected, written by reference/reference.py)
+--- with scipy's answer for each case and method — the point, its value,
+--- the iterations and the calls — and, for each, how far this package's
 --- answer is from it. Run it in both modes; the two print the same.
 use math, frame
 use scalar, roots, multi

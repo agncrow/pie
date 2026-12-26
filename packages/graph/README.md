@@ -9,7 +9,7 @@ betweenness, closeness (`rank`). Each answers the same in `crow run -i`
 and `crow run`, and the same as networkx given the same edges.
 
 ```
-deps = map[graph = 'github.com/agncrow/crow/packages/graph@main']
+deps = map[graph = 'github.com/agncrow/pie/packages/graph@v0.1.0']
 ```
 
 `crow install` checks the package out into `crow_modules/graph`, and
@@ -90,5 +90,5 @@ crow run -i packages/graph/example.co
 crow run packages/graph/example.co
 ```
 
-In the Crow repository, `crow test --packages graph` runs every file's
+In this repository, `crow test --packages graph` runs every file's
 tests and the example in both modes, comparing the output.

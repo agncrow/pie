@@ -9,7 +9,7 @@ More–Thuente line search (`multi`). Each answers the same in
 `crow run -i` and `crow run`, and the same as scipy to the last digit.
 
 ```
-deps = map[optimize = 'github.com/agncrow/crow/packages/optimize@main']
+deps = map[optimize = 'github.com/agncrow/pie/packages/optimize@v0.1.0']
 ```
 
 `crow install` checks the package out into `crow_modules/optimize`, and
@@ -59,25 +59,25 @@ log[b.iterations]                              --- 3
 
 ## Against scipy
 
-`compare.co` takes a folder holding scipy's answers (`reference.csv`,
-written by a script kept with the PySR one, `opt_bench.py`: scipy 1.18
-in a Python environment) and prints, for each case and method, how far
-this package's point and value are from scipy's and whether its
-iterations and calls are scipy's (2026-10-06):
+`compare.co` takes a folder holding scipy's answers —
+`reference/expected`, written by `reference/reference.py` with scipy
+1.18.1 — and prints, for each case and method, how far this package's
+point and value are from scipy's and whether its iterations and calls
+are scipy's (2026-12-26):
 
 | Method | Cases | Point | Value | Iterations and calls |
 |---|---|---|---|---|
 | `bracket`, `brent`, `golden`, `bounded` | a wavy parabola from three starts, `exp(x) − 3x` | 0 | 0 | the same |
 | `bisect`, `brentq`, `newton`, `secant` | `x³ − 2x − 5`, `cos x − x`, both roots of `exp(x) − 3x` | 0 | 0 | the same |
-| `nelder_mead` | Rosenbrock in 2 and 4, a sphere in 3, Beale, Booth, Himmelblau | 0 to 8e-14 | 0 | the same |
+| `nelder_mead` | Rosenbrock in 2 and 4, a sphere in 3, Beale, Booth, Himmelblau | 0 | 0 | the same |
 | `bfgs` | the same, gradients by `grad` | 0 to 7e-15 | 0 | the same |
 
 Newton's and BFGS's derivatives come from `grad` here where scipy was
 given them written out — `cos x − x` and `exp(x) − 3x` included — and
 the points still agree, which also holds Crow's automatic
 differentiation to scipy's formulas.
-`crow run -i packages/optimize/compare.co <folder>` and `crow run`
-print the same lines.
+`crow run -i packages/optimize/compare.co packages/optimize/reference/expected`
+and `crow run` print the same lines.
 
 ## Tests
 
@@ -90,5 +90,5 @@ crow run -i packages/optimize/example.co
 crow run packages/optimize/example.co
 ```
 
-In the Crow repository, `crow test --packages optimize` runs every file's
+In this repository, `crow test --packages optimize` runs every file's
 tests and the example in both modes, comparing the output.
