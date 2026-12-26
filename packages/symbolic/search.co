@@ -436,9 +436,38 @@ fn best_of[front]
             best_score = scores[i]
     return best
 
+--- true where a search can run: a target for each row of features, every
+--- one a finite number (PySR refuses the rest too), operators the trees
+--- know, and a tournament of one or more
+fn searchable[x, y, o]
+    if len[x] eq 0
+        return error['symbolic: there is no sample to search on', 'symbolic']
+    if len[x[0]] eq 0
+        return error['symbolic: there is no feature to search on', 'symbolic']
+    if len[x] ne len[y]
+        return error['symbolic: `len[x]` rows of features and `len[y]` targets', 'symbolic']
+    nothing = sum[tensor[x] .* 0.0] + sum[tensor[y] .* 0.0]
+    if nothing ne nothing
+        return error['symbolic: a feature or a target is not a finite number', 'symbolic']
+    if len[o.binary] + len[o.unary] eq 0 or o.tournament_n lt 1
+        return error['symbolic: a search needs an operator and a tournament of one or more', 'symbolic']
+    one = tensor[[1.0]]
+    for op in o.binary
+        known = expr.apply_binary[op, one, one]
+        if not known.ok
+            return error[known.reason, 'symbolic']
+    for op in o.unary
+        known = expr.apply_unary[op, one]
+        if not known.ok
+            return error[known.reason, 'symbolic']
+    return true
+
 --- the search: `x` holds a row of features per sample, `y` a target for
 --- each; `o` the options (`defaults[]` to start from)
 fn fit[x, y, o]
+    can = searchable[x, y, o]
+    if not can.ok
+        return can
     seed[o.seed]
     d = data_of[x, y]
     nfeatures = len[d.cols]
@@ -475,6 +504,10 @@ fn fit[x, y, o]
 fn predict[f, x]
     if f.best lt 0
         return error['symbolic: the search found no equation', 'symbolic']
+    if len[x] eq 0
+        return error['symbolic: there is no sample to predict', 'symbolic']
+    if len[x[0]] ne f.nfeatures
+        return error['symbolic: the search had `f.nfeatures` features, and a row here has `len[x[0]]`', 'symbolic']
     d = data_of[x, zeros[len[x]]]
     return expr.evaluate[f.trees[f.best], d.cols]
 
@@ -505,23 +538,21 @@ fn _samples[]
 --- when it is reached (spec, Operators) — so a seed is a stream: this
 --- small search (2 populations of 25) finds the term from seed 0
 test the_search_finds_a_known_formula[]
-    x = []
-    y = []
-    for i in range[40]
-        a = float[i] / 10.0 - 2.0
-        b = float[(i * 7) % 40] / 10.0 - 2.0
-        x = push[x, [a, b]]
-        y = push[y, 2.5 * a * a - sin[b]]
+    k = _samples[]
     o = Options[['+', '-', '*'], ['sin', 'square'], 20, 2, 25, 40, 12, 0.0, 3.17, 10, 0.982, 0.14, 0]
-    f = fit[x, y, o]
+    f = fit[k.cols, k.y, o]
     assert[f.equations.columns eq ['complexity', 'loss', 'score', 'equation']]
     assert[len[f.equations] gt 0]
     assert[f.equations.loss[len[f.equations] - 1] lt 0.6, 'the lowest loss was `f.equations.loss[len[f.equations] - 1]`']
     four = equation_at[f, 4]
     assert['square(' in four and 'x0' in four, 'at complexity 4: `four`']
-    p = predict[f, x]
+    p = predict[f, k.cols]
     assert[len[p] eq 40]
     assert[f.best gte 0]
+    --- (a row of other features than the search's is refused)
+    q = predict[f, [[1.0, 2.0, 3.0]]]
+    assert[not q.ok]
+    assert[q.kind eq 'symbolic']
 
 --- constants are fitted whatever the size of the features: a line is found
 --- to the last digits, as PySR 2.6.2's optimize_constants finds it from
@@ -546,3 +577,23 @@ test fits_constants_to_features_of_any_size[]
     d = data_of[k.cols, y]
     wave = expr.binary['+', expr.binary['*', expr.constant[1.0], expr.unary['sin', expr.binary['*', expr.constant[1.0], expr.feature[0]]]], expr.constant[0.5]]
     assert[loss_of[optimize_constants[wave, d], d] lt 0.000000000001]
+
+--- what no search could use is refused before it begins
+test refuses_what_it_cannot_search[]
+    k = _samples[]
+    o = Options[['+', '-', '*'], ['sin', 'square'], 2, 1, 10, 5, 8, 0.0, 3.17, 5, 0.982, 0.14, 0]
+    short = fit[k.cols, slice[k.y, 0, 1], o]
+    assert[not short.ok and short.kind eq 'symbolic']
+    none = fit[slice[k.cols, 0, 0], slice[k.y, 0, 0], o]
+    assert[not none.ok and none.kind eq 'symbolic']
+    y = k.y
+    y[3] = nan
+    holed = fit[k.cols, y, o]
+    assert[not holed.ok and holed.kind eq 'symbolic']
+    x = k.cols
+    x[3] = [inf, 0.0]
+    endless = fit[x, k.y, o]
+    assert[not endless.ok and endless.kind eq 'symbolic']
+    o.unary = ['sin', 'sec']
+    unknown = fit[k.cols, k.y, o]
+    assert[not unknown.ok and 'sec' in unknown.reason]

@@ -34,6 +34,11 @@ tournament of 15 won by its best with probability 0.982, constants
 optimised with probability 0.14, seed 0. The operators: `+ - * / ^` and
 `sin cos exp log sqrt abs square cube neg inv tanh`.
 
+What cannot be used is an error of kind `'symbolic'`: to `fit`, no
+samples, rows and targets of different numbers, a feature or a target
+that is not a finite number, an operator there is none of; to `predict`,
+rows of another number of features than the search had.
+
 ## The trees
 
 `symbolic.expr` holds the expression trees: a tree is a list of nodes in
