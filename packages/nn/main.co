@@ -1347,7 +1347,8 @@ fn _activated[layer, x]
     halt['nn.forward: no layer of the form `f`']
 
 --- forward2[layer, theta, x1, x2]: a layer of two inputs run on them
---- (nn.Bilinear)
+--- (nn.Bilinear), its answer in rows, `[n, outs]`: inputs of more axes than
+--- two are answered row after row, where PyTorch keeps their axes
 fn forward2[layer, theta, x1, x2]
     if layer.form ne 'bilinear'
         halt['nn.forward2 runs a layer of two inputs (bilinear), and this is `layer.form`']
