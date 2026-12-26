@@ -143,6 +143,28 @@ for name, outs in [('rnn_tanh_cell', 3), ('rnn_relu_cell', 3), ('gru_cell', 9)]:
 refusal('lstm_cell_batch', 'F.lstm_cell[math.ones[2, 4], math.ones[2, 3], math.ones[1, 3], math.ones[12, 4], math.ones[12, 3]].h', 'lstm_cell: the input is [2, 4] and the state [1, 3]', lambda: torch.lstm_cell(torch.ones(2, 4), (torch.ones(2, 3), torch.ones(1, 3)), torch.ones(12, 4), torch.ones(12, 3)))
 refusal('lstm_cell_input', 'F.lstm_cell[math.ones[2, 6], math.ones[3, 3], math.ones[3, 3], math.ones[12, 4], math.ones[12, 3]].h', 'lstm_cell: the input is [2, 6], and its weight takes rows of 4', lambda: torch.lstm_cell(torch.ones(2, 6), (torch.ones(3, 3), torch.ones(3, 3)), torch.ones(12, 4), torch.ones(12, 3)))
 
+# nearest resampling at sizes and scales where PyTorch's two kernels read
+# other numbers: the one for planes of two axes that add to no more than 128
+# rounds the scale to single first and takes a size kept or doubled step by
+# step, and the other does neither. PyTorch's own backward always does both,
+# so past the small planes its gradient is not its value's: held there is
+# the value alone
+given('line2', 1, 1, 2)
+given('line6', 1, 2, 6)
+given('plane2', 1, 1, 1, 2)
+given('plane3', 1, 1, 1, 3)
+given('volume2', 1, 1, 2, 1, 2)
+case('nearest_line_by_size', lambda x: F.interpolate(x, 82), ['line2'], 0)
+case('nearest_line_doubled', lambda x: F.interpolate(x, scale_factor=2.16), ['line6'], 0)
+case('nearest_line_kept', lambda x: F.interpolate(x, scale_factor=1.05), ['line6'], 0)
+case('nearest_exact_line_by_size', lambda x: F.interpolate(x, 41, mode='nearest-exact'), ['line2'], 0)
+case('nearest_plane_by_size', lambda x: F.interpolate(x, (1, 82)), ['plane2'])
+case('nearest_plane_kept', lambda x: F.interpolate(x, scale_factor=(1.0, 1.05)), ['plane2'])
+case('nearest_exact_plane_by_size', lambda x: F.interpolate(x, (1, 41), mode='nearest-exact'), ['plane2'])
+case('nearest_large_plane_by_size', lambda x: F.interpolate(x, (1, 141)), ['plane3'], 0)
+case('nearest_exact_large_plane_by_size', lambda x: F.interpolate(x, (1, 141), mode='nearest-exact'), ['plane2'], 0)
+case('nearest_volume_kept', lambda x: F.interpolate(x, scale_factor=1.05), ['volume2'], 0)
+
 rows = []
 for name, fn, names, wrt, within in cases:
     leaves = [inputs[n].clone().requires_grad_(k < wrt) for k, n in enumerate(names)]

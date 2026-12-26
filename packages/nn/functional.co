@@ -1236,8 +1236,8 @@ fn channel_shuffle[x, groups]
 --- interpolate[x, size, scale_factor, mode, align_corners]: x `[n, c, …]`
 --- resampled to `size` along its spatial axes, or to their sizes times
 --- scale_factor, floored (F.interpolate). mode 'nearest' and
---- 'nearest-exact' read the number at the position PyTorch computes in
---- single precision; 'linear', 'bilinear' and 'trilinear' (one, two and
+--- 'nearest-exact' read the number at the position PyTorch computes,
+--- rounding to single where it does; 'linear', 'bilinear' and 'trilinear' (one, two and
 --- three spatial axes) weigh the two numbers about it along each axis, the
 --- corners aligned where align_corners; 'area' is adaptive average pooling
 fn interpolate[x, size = 0, scale_factor = 0.0, mode = 'nearest', align_corners = false]
@@ -1281,21 +1281,31 @@ fn _ratio[s, given, at]
         return 1.0 / s
     return float[given] / float[at]
 
---- the position nearest mode reads along an axis, as PyTorch's float
---- arithmetic finds it
-fn _nearest_at[o, given, at, s, mode]
-    if mode eq 'nearest'
-        if at eq given
+--- the position nearest mode reads along an axis, as PyTorch's arithmetic
+--- finds it: the scale times the output's position (its middle, for
+--- nearest-exact), rounded to single and floored. PyTorch has two kernels,
+--- and they differ: the one for a `small` plane rounds the scale to single
+--- first, and in nearest mode reads a size kept or doubled number for
+--- number, whatever scale factor gave it; every other does neither
+fn _nearest_at[o, given, at, s, mode, small]
+    scale = _ratio[s, given, at]
+    here = float[o]
+    if mode eq 'nearest-exact'
+        here = here + 0.5
+    if small
+        if mode eq 'nearest' and at eq given
             return o
-        if at eq 2 * given
+        if mode eq 'nearest' and at eq 2 * given
             return o / 2
-        scale = single.of[_ratio[s, given, at]]
-        return min[int[floor[single.of[float[o] * scale]]], given - 1]
-    scale = single.of[_ratio[s, given, at]]
-    return min[int[floor[single.of[(float[o] + 0.5) * scale]]], given - 1]
+        scale = single.of[scale]
+    return min[int[floor[single.of[here * scale]]], given - 1]
 
+--- the position nearest mode reads in a plane of `sizes` for each of one of
+--- sizes `at`, a row each. A plane is small, to PyTorch, where it has two
+--- axes that add to no more than 128 in what it answers
 fn _nearest_table[sizes, at, scales, mode]
     d = len[sizes]
+    small = d eq 2 and at[0] + at[d - 1] lte 128
     count = shapes.product[at]
     out = []
     for o in range[count]
@@ -1306,7 +1316,7 @@ fn _nearest_table[sizes, at, scales, mode]
             a = d - 1 - j
             here = rest % at[a]
             rest = rest / at[a]
-            pos = pos + _nearest_at[here, sizes[a], at[a], scales[a], mode] * place
+            pos = pos + _nearest_at[here, sizes[a], at[a], scales[a], mode, small] * place
             place = place * sizes[a]
         out = push[out, float[pos]]
     return reshape[tensor[out], count, 1]

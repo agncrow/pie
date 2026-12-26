@@ -32,6 +32,24 @@ fn applied[name, d, x1, x2, x3, x4]
         return attended[a, x2, x3, shapes.laid[x4, d.x4], false]
     if name eq 'mha_item_masked_weights'
         return attended[a, x2, x3, shapes.laid[x4, d.x4], true]
+    if name eq 'nearest_line_by_size'
+        return math.flatten[F.interpolate[a, 82]]
+    if name eq 'nearest_line_doubled'
+        return math.flatten[F.interpolate[a, scale_factor = 2.16]]
+    if name eq 'nearest_line_kept' or name eq 'nearest_volume_kept'
+        return math.flatten[F.interpolate[a, scale_factor = 1.05]]
+    if name eq 'nearest_exact_line_by_size'
+        return math.flatten[F.interpolate[a, 41, mode = 'nearest-exact']]
+    if name eq 'nearest_plane_by_size'
+        return math.flatten[F.interpolate[a, [1, 82]]]
+    if name eq 'nearest_plane_kept'
+        return math.flatten[F.interpolate[a, scale_factor = [1.0, 1.05]]]
+    if name eq 'nearest_exact_plane_by_size'
+        return math.flatten[F.interpolate[a, [1, 41], mode = 'nearest-exact']]
+    if name eq 'nearest_large_plane_by_size'
+        return math.flatten[F.interpolate[a, [1, 141]]]
+    if name eq 'nearest_exact_large_plane_by_size'
+        return math.flatten[F.interpolate[a, [1, 141], mode = 'nearest-exact']]
     halt['no case `name`']
 
 --- a case's value summed with the weights, which grad differentiates
