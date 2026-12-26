@@ -2,4 +2,4 @@
 --- packages through crow_modules links, as a program that installs them
 --- does.
 name = 'pie_repository'
-deps = map[nn = 'packages/nn', stats = 'packages/stats', models = 'packages/models', optimize = 'packages/optimize', symbolic = 'packages/symbolic', gpt = 'packages/gpt', graph = 'packages/graph', retrieval = 'packages/retrieval', vectors = 'packages/vectors']
+deps = map[nn = 'packages/nn', stats = 'packages/stats', models = 'packages/models', optimize = 'packages/optimize', symbolic = 'packages/symbolic', gpt = 'packages/gpt', bert = 'packages/bert', graph = 'packages/graph', retrieval = 'packages/retrieval', vectors = 'packages/vectors']

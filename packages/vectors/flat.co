@@ -3,7 +3,7 @@
 --- same numbers in both modes. Held to faiss's IndexFlatIP (held.co):
 --- the positions exactly, the scores to 1e-12 against the float64 inner
 --- product. An approximate index (HNSW) is a part of its own, when a
---- corpus asks for one (docs/rag-design.md).
+--- corpus asks for one.
 use math
 
 --- what a search answers: the rows' positions, best first, and their scores
@@ -23,13 +23,14 @@ fn index[rows]
     safe = where[norms eq 0.0, norms + 1.0, norms]
     return rows ./ reshape[safe, len[rows], 1]
 
---- the k rows nearest the query: their positions, best first — an earlier
---- row first between equals — and the inner product of each with the
---- query's unit vector
+--- the k rows nearest the query (every row, where there are fewer; none,
+--- where k is 0 or less): their positions, best first — an earlier row
+--- first between equals — and the inner product of each with the query's
+--- unit vector
 fn nearest[ix, q, k]
     scores = flatten[ix * reshape[unit[q], len[q], 1]]
     order = argsort[0.0 - scores]
-    positions = slice[order, 0, min[k, len[scores]]]
+    positions = slice[order, 0, max[0, min[k, len[scores]]]]
     found = for i in positions
         scores[i]
     return Hits[positions, tensor[found]]
@@ -57,3 +58,5 @@ test the_nearest_come_best_first[]
     abs[hits.scores[0] - 1.0] lt 0.000000000000001
     abs[hits.scores[2] - 0.7071067811865475] lt 0.000000000000001
     len[nearest[ix, [1.0, 0.0], 10].positions] eq 4
+    nearest[ix, [1.0, 0.0], 0].positions eq []
+    nearest[ix, [1.0, 0.0], -1].positions eq []

@@ -10,7 +10,7 @@ hundred random vectors and sixteen queries, and `held.co` holds the
 package to it.
 
 ```
-deps = map[vectors = 'github.com/agncrow/crow/packages/vectors@main']
+deps = map[vectors = 'github.com/agncrow/pie/packages/vectors@v0.1.0']
 ```
 
 `crow install` checks the package out into `crow_modules/vectors`, and
@@ -29,8 +29,7 @@ use vectors.flat
 
 An approximate index (HNSW, held to hnswlib's recall) is the part to
 write when a corpus asks for one: a flat index over a few thousand
-chunks answers in microseconds compiled, and it is exact
-(docs/rag-design.md).
+chunks answers in microseconds compiled, and it is exact.
 
 ## Held to
 
