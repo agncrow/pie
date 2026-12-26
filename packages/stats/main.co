@@ -199,7 +199,12 @@ fn _gamma_tail[a, x]
     return exp[a * ln[x] - x - lgamma[a]] * h
 
 --- `chisq[observed, expected]`: the chi-square goodness of fit of two
---- series of one length — `chi2` and its `p` with n − 1 degrees of freedom
+--- series of one length — `chi2` and its `p` with n − 1 degrees of freedom.
+--- Counts both, adding to one sum: shares for `expected`, or counts of
+--- another total, stop with the reason, as scipy's `chisquare` refuses
+--- them (to the same 1.5e-8 of the sum). A category seen but expected 0
+--- times makes `chi2` infinite; one neither seen nor expected makes it NaN,
+--- and `p` is NaN of a single category
 fn chisq[observed, expected]
     observed_t = tensor[observed]
     expected_t = tensor[expected]
@@ -211,10 +216,15 @@ fn chisq[observed, expected]
         return map[chi2 = nan, p = nan]
     o = flatten[observed_t]
     ex = flatten[expected_t]
+    seen = sum[o]
+    due = sum[ex]
+    if abs[seen - due] gt 0.000000014901161193847656 * abs[due]
+        halt['chisq: the counts observed and expected must add to one sum, got `seen` and `due`']
     chi2 = 0.0
     for i in range[a]
-        if ex[i] ne 0.0
-            chi2 = chi2 + (o[i] - ex[i]) * (o[i] - ex[i]) / ex[i]
+        chi2 = chi2 + (o[i] - ex[i]) * (o[i] - ex[i]) / ex[i]
+    if a eq 1 or chi2 lt 0.0
+        return map[chi2 = chi2, p = nan]
     return map[chi2 = chi2, p = _gamma_tail[float[a - 1] / 2.0, chi2 / 2.0]]
 
 --- `anova[groups]`: one-way ANOVA of a list of two groups or more — `f`
@@ -478,3 +488,18 @@ test a_share_keeps_its_bounds[]
     far = tensor[[0.0, 1.0, 2.0, 3.0, 4.0, 5.0]] + 1000000000000.0
     line = linreg[far, [0.0, 1.0, 3.0, 2.0, 5.0, 4.0]]
     assert[abs[line.r2 - 0.7844897959183674] lt 0.0000000000001]
+
+--- a category expected 0 times counts: scipy 1.18.1's `chisquare` answers
+--- inf and 0 where it was seen, NaN where it was not (it had been left out,
+--- its degree of freedom kept: 1.667 and a p of 0.435 for the first here)
+test a_category_never_expected[]
+    seen = chisq[[5.0, 5.0, 2.0], [6.0, 6.0, 0.0]]
+    assert[seen.chi2 eq inf and seen.p eq 0.0]
+    unseen = chisq[[5.0, 7.0, 0.0], [6.0, 6.0, 0.0]]
+    assert[unseen.chi2 ne unseen.chi2 and unseen.p ne unseen.p]
+    single = chisq[[5.0], [5.0]]
+    assert[single.chi2 eq 0.0 and single.p ne single.p]
+    below = chisq[[10.0, 20.0], [-5.0, 35.0]]
+    assert[abs[below.chi2 + 38.57142857142857] lt 0.000000000001 and below.p ne below.p]
+    missing = chisq[[1.0, nan], [1.0, 1.0]]
+    assert[missing.chi2 ne missing.chi2 and missing.p ne missing.p]
