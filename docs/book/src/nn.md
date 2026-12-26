@@ -308,9 +308,9 @@ PyTorch's does.
 `nn.safetensors` writes the bytes Hugging Face's `safetensors.torch`
 writes, and reads every file it writes; with `nn.state` and
 `nn.from_state`, a model PyTorch trained runs in pie on its own weights.
-A batch norm's running mean and variance are not weights: neither of the
-two carries them, and a model read from a file evaluates on a mean of 0
-and a variance of 1 until `nn.tracked` moves them.
+The state holds a batch norm's running mean and variance as well, which
+are the model's own and not theta's: `nn.with_buffers[model, state]`
+answers the model with them, beside `nn.from_state`'s theta.
 `save_file` and `load_file` do the same through a file. The 308 bytes are
 those `safetensors.torch.save` writes of the same state dict in float32.
 

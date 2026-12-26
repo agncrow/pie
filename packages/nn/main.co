@@ -11,7 +11,8 @@
 --- (the model and a batch, records, are constants of the run). A layer's
 --- buffers — a batch norm's running statistics — are its record's own
 --- (`held`); `nn.tracked` answers the model with them moved by a batch, as
---- PyTorch's forward pass moves them in training. A dropout in training
+--- PyTorch's forward pass moves them in training, and `nn.with_buffers`
+--- with them read from a state. A dropout in training
 --- reads its draws: `nn.dropout_noise[model, g, x]` draws every dropout of
 --- the step from a torch generator, in the order PyTorch's forward pass
 --- draws them, and the forward pass takes them as `noise`. The functions a
@@ -29,6 +30,10 @@ struct Layer [form, name, at, own, size, ints, floats, word, flags, training, he
 --- a parameter: its name in the state (`0.weight`), where its numbers
 --- begin in theta, and its sizes
 struct Named [path, at, dims]
+
+--- a batch norm's buffer: its name in the state (`1.running_mean`) and its
+--- numbers
+struct Buffer [path, values]
 
 --- a recurrent layer's answer (`nn.recurrent`): its output at every step,
 --- its last hidden state and, for an LSTM, its last cell state (no
@@ -1908,6 +1913,56 @@ fn _misfit[p, dims]
         return 'size mismatch for `p.path`: the parameter is laid `str[p.dims]`, and the value given `str[dims]`'
     return ''
 
+--- why a state does not give p, or nothing where it does: no such name
+--- in it, or a value that is not p's
+fn _unread[p, given]
+    if not (p.path in given)
+        return 'no `p.path` in the state given'
+    return _misfit[p, (m.zeros[1] + given[p.path]).shape]
+
+--- with_buffers[model, given]: the model with each batch norm's running
+--- mean and variance read from a state by name (`1.running_mean`,
+--- `1.running_var`), each present and of its channels, as PyTorch's
+--- load_state_dict reads its buffers — beside nn.from_state, which reads
+--- the parameters. Its count of batches stays its own. A model with no
+--- batch norm that tracks is answered as it is
+fn with_buffers[model, given]
+    return _with_buffers[model, given, '']
+
+fn _with_buffers[layer, given, prefix]
+    out = layer
+    own = _own_buffers[layer, prefix]
+    if len[own] gt 0
+        stats = m.zeros[0]
+        for b in own
+            why = _unread[Named[b.path, 0, [len[b.values]]], given]
+            if why ne ''
+                halt[why]
+            stats = concat[stats, m.flatten[given[b.path]]]
+        out.held = concat[stats, slice[layer.held, len[stats], len[layer.held]]]
+    kids = []
+    for p in layer.parts
+        kids = push[kids, _with_buffers[p, given, join[[prefix, p.name, '.'], '']]]
+    out.parts = kids
+    return out
+
+--- the buffers a layer itself holds: a batch norm's running mean and
+--- variance where it tracks them, none otherwise
+fn _own_buffers[layer, prefix]
+    out = []
+    if layer.form eq 'batch_norm' and layer.flags[1]
+        out = push[out, Buffer['`prefix`running_mean', running_mean[layer]]]
+        out = push[out, Buffer['`prefix`running_var', running_var[layer]]]
+    return out
+
+--- every buffer of a layer and its parts
+fn _buffers[layer, prefix]
+    out = _own_buffers[layer, prefix]
+    for p in layer.parts
+        for b in _buffers[p, join[[prefix, p.name, '.'], '']]
+            out = push[out, b]
+    return out
+
 --- the parameters --------------------------------------------------------------
 
 --- parameters[model, g]: theta, each parameter drawn from the generator g
@@ -2285,28 +2340,29 @@ fn clip_grad_norm[model, g, max_norm, norm_type = 2.0]
 fn clip_grad_value[g, clip_value]
     return m.clip[g, -float[clip_value], float[clip_value]]
 
---- state[model, theta]: each parameter by its name, laid in its sizes
---- (PyTorch's state_dict, the buffers aside: a batch norm's running mean
---- and variance are the model's own, not theta's, and are not in it)
+--- state[model, theta]: PyTorch's state_dict — each parameter by its name,
+--- laid in its sizes, and the running mean and variance of each batch norm
+--- that tracks them (`1.running_mean`). A batch norm's count of batches,
+--- num_batches_tracked, is not in it: load_state_dict takes a dict
+--- without it, strict = True too, and keeps the module's own
 fn state[model, theta]
     out = map[]
     for p in named[model]
         out[p.path] = shapes.laid[m.flatten[_numbers[theta, p.at, shapes.product[p.dims]]], p.dims]
+    for b in _buffers[model, '']
+        out[b.path] = b.values
     return out
 
 --- from_state[model, given]: theta from parameters by name, as PyTorch's
 --- load_state_dict reads them: each named one present, laid in its sizes
 --- (or a vector of its numbers in order). A name the model does not have
 --- is passed over, as load_state_dict with strict = False passes it. So is
---- a batch norm's `running_mean` or `running_var`, which theta does not
---- hold: a model read so runs nn.eval on a mean of 0 and a variance of 1
---- until nn.tracked moves them
+--- a batch norm's `running_mean` or `running_var`, which the model holds
+--- and theta does not: nn.with_buffers[model, given] reads those
 fn from_state[model, given]
     pieces = []
     for p in named[model]
-        if not (p.path in given)
-            halt['no parameter `p.path` in the state given']
-        why = _misfit[p, (m.zeros[1] + given[p.path]).shape]
+        why = _unread[p, given]
         if why ne ''
             halt[why]
         pieces = push[pieces, m.flatten[given[p.path]]]

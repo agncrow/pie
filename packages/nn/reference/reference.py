@@ -417,6 +417,40 @@ with open(os.path.join(HERE, 'expected/models.csv'), 'w', newline='') as f:
     w.writerow(['case', 'x', 'y', 'pre', 'mode', 'takes', 'names'])
     w.writerows(listed)
 
+# a model of two batch norms, one inside a nested sequential, trained four
+# steps of SGD on b and b2 in turn, its loss the mean of its answer's
+# squares: the state_dict it is left with (expected/trained.csv: each name,
+# its sizes and its numbers), and what it answers b in evaluation. A batch
+# norm's num_batches_tracked is not listed: pie's state leaves it out, and
+# load_state_dict takes a dict without it, keeping the module's own count,
+# with strict=True too -- which is checked here
+def trained_net():
+    torch.manual_seed(11)
+    return tnn.Sequential(tnn.Linear(5, 4), tnn.BatchNorm1d(4), tnn.ReLU(),
+                          tnn.Sequential(tnn.Linear(4, 3), tnn.BatchNorm1d(3, momentum=0.3), tnn.Tanh()),
+                          tnn.Linear(3, 2))
+
+
+net = trained_net()
+sgd = torch.optim.SGD(net.parameters(), lr=0.5)
+for k in range(4):
+    sgd.zero_grad()
+    (net(t(['b', 'b2'][k % 2])) ** 2).mean().backward()
+    sgd.step()
+net.eval()
+state = {k: v for k, v in net.state_dict().items() if not k.endswith('num_batches_tracked')}
+with open(os.path.join(HERE, 'expected/trained.csv'), 'w', newline='') as f:
+    w = csv.writer(f)
+    w.writerow(['name', 'sizes', 'numbers'])
+    for k, v in state.items():
+        w.writerow([k, 'x'.join(str(d) for d in v.shape), ' '.join(repr(q) for q in v.reshape(-1).tolist())])
+with torch.no_grad():
+    write('expected/trained_eval.csv', [net(t('b')).reshape(-1).tolist()])
+    again = trained_net()
+    again.load_state_dict(state, strict=True)
+    again.eval()
+    assert torch.equal(again(t('b')), net(t('b')))
+
 
 # ---- nn.init: what is fixed of it --------------------------------------
 #

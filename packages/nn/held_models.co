@@ -11,10 +11,14 @@
 --- PyTorch's. Every number agrees to 1e-12, relative above 1 and absolute
 --- below. `disagreements[]` is the check; pie's parity program 003 runs it
 --- compiled too.
+--- A state goes both ways as well: the state_dict of a model with two batch
+--- norms that PyTorch trained (reference/expected/trained.csv) is read back
+--- into pie and evaluates as it did there, and the same steps taken in pie
+--- leave nn.state holding that state_dict.
 use math, frame
 use nn
 use functional as F
-use held
+use held, optim, rng, shapes
 
 --- the case's model, as nn makes it
 fn model_of[name]
@@ -123,6 +127,55 @@ fn names_of[model]
         return 'none'
     return join[parts, ' ']
 
+--- the model the reference trains, a batch norm in it and another in a
+--- sequential inside it
+fn trained_model[]
+    inner = nn.sequential[[nn.linear[4, 3], nn.batch_norm[3, momentum = 0.3], nn.tanh[]]]
+    return nn.sequential[[nn.linear[5, 4], nn.batch_norm[4], nn.relu[], inner, nn.linear[3, 2]]]
+
+--- its state_dict as PyTorch leaves it, num_batches_tracked aside: each
+--- tensor by its name, laid in its sizes
+fn trained_state[]
+    rows = frame.load['packages/nn/reference/expected/trained.csv']
+    out = map[]
+    for i in range[len[rows]]
+        sizes = for d in split[str[rows.sizes[i]], 'x']
+            int[d]
+        numbers = for v in split[str[rows.numbers[i]], ' ']
+            float[v]
+        out[str[rows.name[i]]] = shapes.laid[math.tensor[numbers], sizes]
+    return out
+
+fn mean_square[model, theta, x]
+    return mean[math.flatten[nn.forward[model, theta, x]] .^ 2.0]
+
+--- where a state differs between the two: PyTorch's read back and
+--- evaluated, and the state the same four steps of SGD leave in pie
+fn state_disagreements[]
+    given = trained_state[]
+    out = []
+    model = nn.eval[nn.with_buffers[trained_model[], given]]
+    y = nn.forward[model, nn.from_state[model, given], held.data['b']]
+    gap = held.apart[math.flatten[y], held.expected['trained_eval']]
+    if gap gt 0.000000000001
+        out = push[out, 'the state read back evaluates `gap` away']
+    model = trained_model[]
+    opt = optim.sgd[nn.parameters[model, rng.manual_seed[11]].values, lr = 0.5]
+    for k in range[4]
+        x = held.data[['b', 'b2'][k % 2]]
+        g = grad[mean_square][model, opt.theta, x]
+        model = nn.tracked[model, opt.theta, x]
+        opt = optim.step[opt, g[0]]
+    left = nn.state[model, opt.theta]
+    if keys[left] ne keys[given]
+        out = push[out, 'nn.state holds `keys[left]`']
+    for name in keys[given]
+        if name in left
+            gap = held.apart[math.flatten[left[name]], math.flatten[given[name]]]
+            if gap gt 0.000000000001 or left[name].shape ne given[name].shape
+                out = push[out, '`name` `gap` `left[name].shape`']
+    return out
+
 --- the cases whose rows, or whose parameters' names, are not the
 --- reference's
 fn disagreements[]
@@ -145,7 +198,12 @@ fn disagreements[]
         names = names_of[model]
         if names ne str[cases.names[i]]
             out = push[out, '`name` names `names`']
+    for d in state_disagreements[]
+        out = push[out, d]
     return out
 
 test nn_layers_agree_with_pytorch[]
     disagreements[] eq []
+
+test a_state_with_batch_norms_goes_both_ways[]
+    state_disagreements[] eq []

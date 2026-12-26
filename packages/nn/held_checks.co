@@ -1,7 +1,7 @@
 --- what nn's layers refuse and what a model reads by name, held to what
 --- PyTorch 2.8 does with the same. A refusal stops the program, so a test
 --- asks for its words from the function that answers them (nn._unfit,
---- nn._misfit, nn._undrawn). The blocks stand here and not in
+--- nn._misfit, nn._unread, nn._undrawn). The blocks stand here and not in
 --- main.co because a file's test blocks take part in every program that
 --- imports it: a call in one, of a matrix, made nn.with_param stop on a
 --- vector in the others.
@@ -88,6 +88,30 @@ test a_gradient_is_clipped_by_a_norm_of_any_type[]
     third = [0.16666661111112963, 0.0, -0.6666664444445185, 0.33333322222225925, 0.08333330555556481, -0.24999991666669444, 0.0, 0.0, 0.9999996666667778]
     max[abs[nn.clip_grad_norm[model, g, 1.0, 0.0] - third]] lt 0.000000000000001
     nn.clip_grad_norm[model, g, 1.0, -m.inf] eq g
+
+--- a batch norm's running statistics go into the state and come back from
+--- it; one the state lacks, or gives in other sizes, is refused, as
+--- PyTorch 2.8's load_state_dict refuses it (Missing key(s) in state_dict:
+--- "1.running_mean"; size mismatch for 1.running_var)
+test a_batch_norms_statistics_are_in_the_state[]
+    model = nn.sequential[[nn.linear[2, 3], nn.batch_norm[3], nn.sequential[[nn.batch_norm[3, affine = false]]], nn.batch_norm[3, track = false]]]
+    theta = m.arange[0.0, float[nn.size[model]], 1.0]
+    s = nn.state[model, theta]
+    keys[s] eq ['0.bias', '0.weight', '1.bias', '1.running_mean', '1.running_var', '1.weight', '2.0.running_mean', '2.0.running_var', '3.bias', '3.weight']
+    s['1.running_var'] eq [1.0, 1.0, 1.0]
+    s['1.running_mean'] = m.tensor[[0.5, -1.0, 2.0]]
+    s['2.0.running_var'] = m.tensor[[4.0, 0.25, 9.0]]
+    loaded = nn.with_buffers[model, s]
+    nn.state[loaded, theta] eq s
+    nn.running_mean[nn.part[loaded, '1']] eq [0.5, -1.0, 2.0]
+    nn.running_var[nn.part[nn.part[loaded, '2'], '0']] eq [4.0, 0.25, 9.0]
+    nn.from_state[loaded, s] eq theta
+    nn.with_buffers[nn.sequential[[nn.linear[2, 3], nn.batch_norm[3, track = false]]], map[]] eq nn.sequential[[nn.linear[2, 3], nn.batch_norm[3, track = false]]]
+    mean_of = nn.Named['1.running_mean', 0, [3]]
+    nn._unread[mean_of, map[weight = [1.0]]] eq 'no 1.running_mean in the state given'
+    nn._unread[mean_of, s] eq ''
+    s['1.running_mean'] = m.ones[4]
+    nn._unread[mean_of, s] eq '1.running_mean holds 3 numbers, and the value given has 4'
 
 --- a weight and then a bias put by name from nn.init's tensors in one
 --- program, as init.co's header writes it: two ranks through one function
