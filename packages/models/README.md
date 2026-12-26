@@ -117,6 +117,11 @@ holds a target (or a class) for each.
   many nodes another split served just as well, another feature's or
   another threshold of the same. `classify` answers the second of two
   classes that are even, as scikit-learn does. See Against scikit-learn.
+- `isolation` grows each tree from `sample` rows drawn without
+  replacement (every row where there are no more), cutting at random a
+  feature drawn from those that vary, as Liu, Ting and Zhou's forest does;
+  `score` is scikit-learn's `IsolationForest.score_samples` with its sign
+  turned.
 - `crossval.search` answers the candidate of the greatest score, so an error
   (`rmse`) is handed as its negative; one scored NaN is never the best of
   others that have a score.
