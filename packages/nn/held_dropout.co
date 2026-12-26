@@ -1,0 +1,114 @@
+--- a transformer's layers trained with dropout by a program that calls no
+--- other, held to PyTorch in float64 (reference/functional_reference.py,
+--- torch 2.8). One copy of a function holds one rank, so what a program
+--- calls settles the ranks its functions take: beside nn's other tests an
+--- attention's dropout met a matrix some other call had stated, and in a
+--- program of these layers alone it stopped. This file calls them alone,
+--- and should call no dropout besides.
+use math, frame
+use nn
+use rng
+use shapes
+
+--- an input: its numbers, flat, and its sizes
+struct Input [values, dims]
+
+fn numbers[given]
+    out = []
+    for piece in split[given, ' ']
+        if piece ne ''
+            out = push[out, float[piece]]
+    return out
+
+fn sizes[given]
+    out = []
+    for d in json[given]
+        out = push[out, int[d]]
+    return out
+
+--- every input by name; `none`, an input a case does not take, one zero
+fn inputs[]
+    rows = frame.load['packages/nn/reference/data/fn_inputs.csv']
+    out = map[]
+    for i in range[len[rows]]
+        out[str[rows.name[i]]] = Input[math.tensor[numbers[str[rows.values[i]]]], sizes[str[rows.dims[i]]]]
+    out['none'] = Input[math.zeros[1], [1]]
+    return out
+
+--- the weights a case's value is summed with: whole eighths, as the
+--- reference's
+fn weights_for[n]
+    vals = for k in range[n]
+        float[(k * 7) % 11 - 5] / 4.0 + 0.125
+    return tensor[vals]
+
+--- the layer of each case, made as the reference makes PyTorch's
+fn layer_of[name]
+    if name eq 'encoder_layer'
+        return nn.transformer_encoder_layer[8, 2, dim_feedforward = 12, dropout = 0.2, batch_first = true]
+    if name eq 'decoder_layer'
+        return nn.transformer_decoder_layer[8, 2, dim_feedforward = 12, dropout = 0.3, batch_first = true]
+    if name eq 'transformer'
+        return nn.transformer[8, 2, num_encoder_layers = 1, num_decoder_layers = 1, dim_feedforward = 12, dropout = 0.1, batch_first = true]
+    halt['no layer case `name`']
+
+--- a case's value, its numbers flat
+fn valued[name, layer, dx, dy, theta, x, y, noise]
+    a = shapes.laid[x, dx]
+    b = shapes.laid[y, dy]
+    if name eq 'encoder_layer'
+        return math.flatten[nn.encode[layer, theta, a, noise = noise]]
+    if name eq 'decoder_layer'
+        return math.flatten[nn.decode[layer, theta, a, b, noise = noise]]
+    return math.flatten[nn.transform[layer, theta, a, b, noise = noise]]
+
+fn summed[name, layer, dx, dy, theta, x, y, noise, c]
+    return sum[valued[name, layer, dx, dy, theta, x, y, noise] .* c]
+
+--- a case's row: its value, then the gradient of its parameters and of
+--- each input, the dropouts drawn after the parameters
+fn row_of[name, listed, given, seeded]
+    layer = layer_of[name]
+    names = split[listed, ' ']
+    x = given[names[0]]
+    y = given[names[1]]
+    drawn = nn.parameters[layer, rng.manual_seed[seeded]]
+    noise = nn.dropout_noise[layer, drawn.generator, shapes.laid[x.values, x.dims], shapes.laid[y.values, y.dims]].values
+    value = valued[name, layer, x.dims, y.dims, drawn.values, x.values, y.values, noise]
+    gs = grad[summed][name, layer, x.dims, y.dims, drawn.values, x.values, y.values, noise, weights_for[len[value]]]
+    row = concat[concat[value, math.flatten[gs[0]]], math.flatten[gs[1]]]
+    if names[1] eq 'none'
+        return row
+    return concat[row, math.flatten[gs[2]]]
+
+--- the largest difference of two rows, relative where a number is above
+--- 1 and absolute below; ∞ where one is of another length or holds a NaN
+--- the other does not
+fn apart[got, want]
+    if len[got] ne len[want]
+        return inf
+    gap = 0.0
+    for i in range[len[want]]
+        g = got[i]
+        w = want[i]
+        if not (g eq w or (g ne g and w ne w))
+            d = abs[g - w] / (abs[w] + 1.0)
+            if d ne d
+                d = inf
+            gap = max[gap, d]
+    return gap
+
+--- the cases whose rows are not the reference's, each with its distance
+fn disagreements[]
+    given = inputs[]
+    cases = frame.load['packages/nn/reference/expected/fn_dropout.csv']
+    out = []
+    for i in range[len[cases]]
+        name = str[cases.case[i]]
+        gap = apart[row_of[name, str[cases.inputs[i]], given, int[cases.seed[i]]], math.tensor[numbers[str[cases.row[i]]]]]
+        if gap gt 0.000000000001
+            out = push[out, '`name` `gap`']
+    return out
+
+test a_transformers_layers_train_with_dropout_by_themselves[]
+    disagreements[] eq []

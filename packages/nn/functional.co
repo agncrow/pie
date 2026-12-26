@@ -1570,7 +1570,9 @@ fn _attended[qv, kv, vv, mask, count, l, s, emb, ev, by, p, keep]
         kb = reshape[slice[kv, b * s * emb, (b + 1) * s * emb], s, emb]
         vb = reshape[slice[vv, b * s * ev, (b + 1) * s * ev], s, ev]
         scores = (qb * by) * transpose[kb] + reshape[slice[mask, b * l * s, (b + 1) * l * s], l, s]
-        w = softmax[scores, 1]
+        --- laid in its sizes, so dropout meets a matrix whatever else a
+        --- program hands it
+        w = reshape[softmax[scores, 1], l, s]
         if p gt 0.0
             w = reshape[math.flatten[dropout[w, p, true, slice[keep, b * l * s, (b + 1) * l * s]]], l, s]
         outs = push[outs, math.flatten[w * vb]]
