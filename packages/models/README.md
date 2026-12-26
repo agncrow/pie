@@ -57,8 +57,10 @@ holds a target (or a class) for each.
 | `crossval` | `crossval[x, y, folds, seed, fit, score]` → `Folds[scores, mean]`; `search[x, y, folds, seed, candidates, fit, score]` → `Search[best, score, scores]`, `score` the best candidate's mean score | `fit` a function of (x, y) — or (x, y, candidate) — answering a model, `score` one of (model, x, y) answering a number (`fit_ridge`, `score_ridge` show the shape) |
 
 - `regression` solves the centred inputs by least squares (`lstsq`), so the
-  intercept is exact and `r2` says how much of `y`'s variance the fit explains.
-  `linreg` in pie's `stats` is the one-input case.
+  intercept is exact and `r2` says how much of `y`'s variance the fit explains
+  (1 for a target that does not vary, NaN of one sample). Where the features
+  do not settle the coefficients, the smallest that fit are taken. `linreg`
+  in pie's `stats` is the one-input case.
 - `logistic` descends the mean binary cross-entropy, with the weights held
   as a column so that `x * w` is the matrix product.
 - `kmeans` takes the first `k` samples as its first centres and stops early

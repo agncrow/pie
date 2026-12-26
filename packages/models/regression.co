@@ -1,7 +1,10 @@
 --- Least squares on many inputs: each row of `x` is one sample's
 --- features and `y` holds the targets. The intercept is fitted too, and
---- r² says how much of y's variance the fit explains. (`linreg` in
---- stats.linreg is the one-input case.)
+--- r² says how much of y's variance the fit explains: 1 for a target that
+--- does not vary, which the intercept meets, and NaN of one sample. Where
+--- the features do not settle the coefficients (more of them than rows, or
+--- one the sum of others) the smallest that fit are taken. (`linreg` in
+--- pie's `stats` is the one-input case.)
 use math
 
 struct Linear [coef, intercept, r2]
@@ -27,8 +30,11 @@ fn fit[x, y]
     intercept = y_mean - dot[coef, means]
     fitted = predict_rows[coef, intercept, x]
     residual = sum[(y - fitted) .* (y - fitted)]
-    total = sum[(y - y_mean) .* (y - y_mean)]
-    r2 = 1.0 - residual / total
+    r2 = 1.0
+    if len[y] lt 2
+        r2 = nan
+    else if min[y] ne max[y]
+        r2 = 1.0 - residual / sum[(y - y_mean) .* (y - y_mean)]
     return Linear[coef, intercept, r2]
 
 fn predict_rows[coef, intercept, x]
@@ -51,3 +57,20 @@ test finds_an_exact_plane[]
     assert[abs[m.r2 - 1.0] lt 0.000001]
     p = predict[m, [[3.0, 2.0]]]
     assert[abs[p[0] - 1.0] lt 0.000001]
+
+--- scikit-learn 1.9.1's `LinearRegression` where there is nothing to
+--- explain or nothing to choose by: a constant target is met exactly
+--- (its `score` is 1, where the r2 here had been NaN), one sample's r2 is
+--- nan, and the coefficients that fit are the smallest
+test fits_what_does_not_settle[]
+    x = [[1.0, 2.0], [2.0, 1.0], [4.0, 3.0], [5.0, 9.0]]
+    for v in [2.0, 0.1]
+        flat = fit[x, [v, v, v, v]]
+        assert[flat.r2 eq 1.0 and abs[flat.intercept - v] lt 0.000000000001]
+    assert[abs[fit[x, [1.0, 2.0, 4.0, 3.0]].r2 - 0.9756653992395438] lt 0.000000000001]
+    one = fit[[[1.0, 2.0]], [3.0]]
+    assert[one.r2 ne one.r2 and one.intercept eq 3.0]
+    twin = fit[[[1.0, 1.0], [2.0, 2.0], [4.0, 4.0]], [1.0, 2.0, 4.0]]
+    assert[max[abs[twin.coef - tensor[[0.5, 0.5]]]] lt 0.000000000001]
+    wide = fit[[[1.0, 0.0, 2.0], [0.0, 3.0, 1.0]], [1.0, 5.0]]
+    assert[max[abs[wide.coef - tensor[[-0.36363636363636354, 1.0909090909090908, -0.36363636363636365]]]] lt 0.000000000001]
