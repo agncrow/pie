@@ -30,6 +30,9 @@ fn centre_of[x, labels, j, old]
     return total / count
 
 fn fit[x, k, rounds]
+    n = len[x]
+    if k lt 1 or k gt n
+        return error['kmeans: k is between 1 and the number of samples (`n`), got `k`', 'kmeans']
     centres = for j in range[k]
         x[j]
     labels = for r in x
@@ -55,3 +58,12 @@ test finds_two_groups[]
     assert[c.labels eq [0, 1, 0, 1, 0, 1]]
     assert[abs[c.centres[0][0] - 0.1] lt 0.0001]
     assert[assign[c, [4.8, 5.0]] eq 1]
+
+--- as many clusters as samples, and one of them all; more than the
+--- samples, or none, is refused
+test keeps_to_the_edges[]
+    x = [[0.0], [4.0], [1.0]]
+    assert[fit[x, 3, 5].labels eq [0, 1, 2]]
+    assert[abs[fit[x, 1, 5].centres[0][0] - 1.6666666666666667] lt 0.000000000001]
+    assert[not fit[x, 4, 5].ok]
+    assert[not fit[x, 0, 5].ok]
