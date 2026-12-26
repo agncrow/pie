@@ -9,26 +9,32 @@ use math
 
 struct Mixture [weights, means, variances]
 
---- the density of a sample under a curve with mean `m` and variances `v`
-fn density[r, m, v]
+--- the log of a sample's density under a curve with mean `m` and
+--- variances `v`; the density itself is too small to hold some 38 spreads
+--- away, or over some hundreds of features
+fn log_density[r, m, v]
     d = tensor[r] - m
-    expo = 0.0 - 0.5 * sum[(d .* d) ./ v]
-    scale = 1.0
+    total = len[v] * ln[2.0 * pi]
     for j in range[len[v]]
-        scale = scale / sqrt[2.0 * pi * v[j]]
-    return scale * exp[expo]
+        total = total + ln[v[j]] + d[j] * d[j] / v[j]
+    return -0.5 * total
 
---- each curve's share of a sample's likelihood
+--- each curve's share of a sample's likelihood, from the logs less the
+--- greatest of them
 fn responsibilities[mx, r]
     raw = for j in range[len[mx.weights]]
-        mx.weights[j] * density[r, mx.means[j], mx.variances[j]]
-    total = sum[raw]
-    if total eq 0.0
-        out = for p in raw
-            1.0 / len[raw]
-        return out
-    out = for p in raw
-        p / total
+        ln[mx.weights[j]] + log_density[r, mx.means[j], mx.variances[j]]
+    top = raw[0]
+    for v in raw
+        if v gt top
+            top = v
+    out = for v in raw
+        exp[v - top]
+    total = 0.0
+    for v in out
+        total = total + v
+    out = for v in out
+        v / total
     return out
 
 --- a curve's weight: the mean responsibility it has
@@ -38,6 +44,11 @@ fn weight_of[resp, j, n]
         total = total + resp[i][j]
     return total / n
 
+--- added to a curve's weight before dividing by it, so that a curve no
+--- sample belongs to divides by something (scikit-learn's 10 epsilon)
+fn sliver[]
+    return 10.0 * 0.5 ^ 52
+
 --- a curve's mean: the samples weighed by their responsibility
 fn mean_of[x, resp, j]
     total = zeros[len[x[0]]]
@@ -45,7 +56,7 @@ fn mean_of[x, resp, j]
     for i in range[len[x]]
         total = total + tensor[x[i]] * resp[i][j]
         weight = weight + resp[i][j]
-    return total / max[weight, 0.000001]
+    return total / (weight + sliver[])
 
 --- a curve's variances per feature, around its mean (a floor keeps a
 --- curve from collapsing on one sample)
@@ -56,7 +67,7 @@ fn variance_of[x, resp, j, m]
         d = tensor[x[i]] - m
         total = total + (d .* d) * resp[i][j]
         weight = weight + resp[i][j]
-    return total / max[weight, 0.000001] + 0.000001
+    return total / (weight + sliver[]) + 0.000001
 
 --- the index of the centre nearest a sample
 fn nearest[centres, r]
@@ -93,6 +104,8 @@ fn starting_means[x, k]
 
 fn fit[x, k, rounds]
     n = len[x]
+    if k lt 1 or k gt n
+        return error['mixture: k is between 1 and the number of samples (`n`), got `k`', 'mixture']
     means = starting_means[x, k]
     variances = for j in range[k]
         ones[len[x[0]]]
@@ -128,3 +141,38 @@ test tells_two_curves_apart[]
     assert[classify[mx, [0.1, 0.1]] ne classify[mx, [5.0, 5.0]]]
     p = probability[mx, [4.0, 4.0]]
     assert[p[classify[mx, [5.0, 5.0]]] gt 0.99]
+
+--- prices and rooms, as they come: no price is within 38 spreads of the
+--- curves' start, and the two groups are told apart all the same. The
+--- numbers are those of scikit-learn 1.9.1's GaussianMixture with
+--- covariance_type = 'diag'
+test fits_data_in_any_units[]
+    x = [[120000.0, 2.0], [150000.0, 3.0], [141000.0, 2.0], [480000.0, 5.0], [510000.0, 6.0], [462000.0, 5.0]]
+    mx = fit[x, 2, 20]
+    means = [[137000.0, 2.3333333333333335], [484000.0, 5.333333333333333]]
+    variances = [[158000000.0, 0.22222322222222224], [392000000.0, 0.22222322222222224]]
+    for j in range[2]
+        assert[abs[mx.weights[j] - 0.5] lt 0.000000000001]
+        for f in range[2]
+            assert[abs[mx.means[j][f] / means[j][f] - 1.0] lt 0.000000000001]
+            assert[abs[mx.variances[j][f] / variances[j][f] - 1.0] lt 0.000000000001]
+    p = probability[mx, [300000.0, 4.0]]
+    assert[abs[p[0] / 0.00000000000000000028806611695125705 - 1.0] lt 0.000000001]
+    assert[classify[mx, [100000.0, 1.0]] eq 0]
+    assert[classify[mx, [900000.0, 9.0]] eq 1]
+
+--- a sample far from every curve is the nearer one's, not each one's
+--- alike; a density over a thousand features has a logarithm still; a
+--- curve that holds next to nothing of any sample keeps its mean; and
+--- there are no more curves than samples
+test keeps_to_the_edges[]
+    x = [[0.0, 0.0], [0.2, 0.1], [-0.1, 0.2], [5.0, 5.0], [5.2, 4.9], [4.9, 5.1]]
+    mx = fit[x, 2, 20]
+    assert[classify[mx, [40.0, 40.0]] eq 1]
+    assert[classify[mx, [-60.0, -60.0]] eq 0]
+    assert[probability[mx, [40.0, 40.0]] eq [0.0, 1.0]]
+    assert[abs[log_density[zeros[1000], zeros[1000], ones[1000]] + 918.9385332046727] lt 0.000000001]
+    faint = [[0.000000001, 0.999999999], [0.000000001, 0.999999999]]
+    assert[abs[mean_of[[[5.0], [5.0]], faint, 0][0] - 5.0] lt 0.0001]
+    assert[not fit[x, 7, 20].ok]
+    assert[not fit[x, 0, 20].ok]
