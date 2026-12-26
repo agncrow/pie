@@ -1,0 +1,59 @@
+case,held,head,library
+one tensor,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",reads
+no tensor,0,{},reads
+metadata alone,0,"{""__metadata__"": {""k"": ""v""}}",reads
+two in another order,16,"{""b"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [8, 16]}, ""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [0, 8]}}",reads
+a number of no axes,8,"{""a"": {""dtype"": ""F64"", ""shape"": [], ""data_offsets"": [0, 8]}}",reads
+tensors of no bytes between,16,"{""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [0, 8]}, ""b"": {""dtype"": ""F64"", ""shape"": [0, 3], ""data_offsets"": [8, 8]}, ""c"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [8, 16]}, ""d"": {""dtype"": ""F64"", ""shape"": [0], ""data_offsets"": [16, 16]}}",reads
+a field more,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16], ""more"": 1}}",reads
+half bytes,1,"{""a"": {""dtype"": ""F4"", ""shape"": [2], ""data_offsets"": [0, 1]}}",reads
+three halves of a byte,2,"{""a"": {""dtype"": ""F4"", ""shape"": [3], ""data_offsets"": [0, 2]}}",refuses
+complex numbers,16,"{""a"": {""dtype"": ""C64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",reads
+metadata null,16,"{""__metadata__"": null, ""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",reads
+cut short,12,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+bytes left over,17,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+bytes and no tensor,8,{},refuses
+past the end,16,"{""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [0, 8]}, ""b"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [8, 24]}}",refuses
+overlapping,24,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}, ""b"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [8, 24]}}",refuses
+the same bytes,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}, ""b"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+a hole,24,"{""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [0, 8]}, ""b"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [16, 24]}}",refuses
+a hole first,16,"{""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [8, 16]}}",refuses
+no bytes inside another,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}, ""b"": {""dtype"": ""F64"", ""shape"": [0], ""data_offsets"": [8, 8]}}",refuses
+from before the start,8,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [-8, 8]}}",refuses
+before the start,0,"{""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [-16, -8]}}",refuses
+backwards,8,"{""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [8, 0]}}",refuses
+backwards with no numbers,8,"{""a"": {""dtype"": ""F64"", ""shape"": [0], ""data_offsets"": [8, 0]}}",refuses
+more numbers than bytes,16,"{""a"": {""dtype"": ""F64"", ""shape"": [3], ""data_offsets"": [0, 16]}}",refuses
+fewer numbers than bytes,16,"{""a"": {""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [0, 16]}}",refuses
+two numbers of no axes,16,"{""a"": {""dtype"": ""F64"", ""shape"": [], ""data_offsets"": [0, 16]}}",refuses
+a shape of -2 by -1,16,"{""a"": {""dtype"": ""F64"", ""shape"": [-2, -1], ""data_offsets"": [0, 16]}}",refuses
+a shape of 2.0,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2.0], ""data_offsets"": [0, 16]}}",refuses
+a shape of 2.7,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2.7], ""data_offsets"": [0, 16]}}",refuses
+a shape of text,16,"{""a"": {""dtype"": ""F64"", ""shape"": [""2""], ""data_offsets"": [0, 16]}}",refuses
+a shape of null,16,"{""a"": {""dtype"": ""F64"", ""shape"": [null], ""data_offsets"": [0, 16]}}",refuses
+a shape that is a number,16,"{""a"": {""dtype"": ""F64"", ""shape"": 2, ""data_offsets"": [0, 16]}}",refuses
+a shape past 64 bits,0,"{""a"": {""dtype"": ""F64"", ""shape"": [4294967296, 4294967296, 0], ""data_offsets"": [0, 0]}}",refuses
+one offset,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0]}}",refuses
+three offsets,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16, 16]}}",refuses
+offsets of floats,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0.0, 16.0]}}",refuses
+offsets of text,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [""0"", ""16""]}}",refuses
+an offset of null,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, null]}}",refuses
+no offsets,16,"{""a"": {""dtype"": ""F64"", ""shape"": [2]}}",refuses
+no shape,16,"{""a"": {""dtype"": ""F64"", ""data_offsets"": [0, 16]}}",refuses
+no dtype,16,"{""a"": {""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+a dtype there is none of,16,"{""a"": {""dtype"": ""F128"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+a dtype in lower case,16,"{""a"": {""dtype"": ""f64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+a dtype that is a number,16,"{""a"": {""dtype"": 64, ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+a tensor that is a number,0,"{""a"": 1}",refuses
+a tensor that is null,0,"{""a"": null}",refuses
+metadata of numbers,16,"{""__metadata__"": {""k"": 1}, ""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+metadata that is a list,16,"{""__metadata__"": [""k""], ""a"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+metadata that is a tensor,16,"{""__metadata__"": {""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",refuses
+a list,0,[],refuses
+a number,0,3,refuses
+null,0,null,refuses
+a name twice in one place,16,"{""a"":{""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]},""a"":{""dtype"": ""F64"", ""shape"": [2], ""data_offsets"": [0, 16]}}",reads
+a name twice in two places,16,"{""a"":{""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [0, 8]},""a"":{""dtype"": ""F64"", ""shape"": [1], ""data_offsets"": [8, 16]}}",refuses
+no JSON,0,{a:1},refuses
+JSON cut short,0,"{""a"":",refuses
+more after the JSON,0,{}x,refuses

@@ -1,11 +1,14 @@
 --- nn.safetensors held to Hugging Face's safetensors library (0.7,
 --- reference/safetensors_reference.py, torch 2.8): a state pie saves is
 --- the library's file of it, byte for byte, in F64 with metadata, F32,
---- F16, BF16 and I64; every file the library wrote loads as the numbers
---- torch reads from it, a tensor of each of the format's dtypes; and a
---- model PyTorch made and saved runs in pie as it ran in PyTorch.
+--- F16, BF16 and I64, whatever its names and shapes; every file the
+--- library wrote loads as the numbers torch reads from it, a tensor of
+--- each dtype pie loads and the edges of the whole numbers; a header, whole
+--- or broken, is read where the library reads it and refused where it is
+--- refused; and a model PyTorch made and saved runs in pie as it ran in
+--- PyTorch.
 use math, frame
-use sys
+use sys, bits
 use nn
 use safetensors, shapes
 
@@ -34,6 +37,29 @@ fn whole_state[]
     out = map[]
     out['counts'] = math.tensor[[0.0, -1.0, 1099511627776.0, -9007199254740992.0, 7.0]]
     out['steps'] = math.reshape[math.tensor[[3.0, 4.0]], 2, 1]
+    return out
+
+--- names to escape, not ASCII or empty, tensors of no numbers and of six
+--- axes, and metadata to escape
+fn odd_state[]
+    out = map[]
+    out[''] = math.tensor[[1.0]]
+    out['tab\tquote"back\\slash'] = [[2.0, 3.0]]
+    out['`char[1]``char[31]`\n'] = shapes.laid[math.zeros[0], [0, 3]]
+    out['é中😀'] = math.tensor[[4.0, 5.0]]
+    out['six'] = shapes.laid[math.tensor[[0.0, 1.0]], [1, 1, 1, 1, 1, 2]]
+    out['Z/z'] = shapes.laid[math.zeros[0], [2, 0, 2]]
+    return out
+
+fn odd_metadata[]
+    out = map[]
+    out['a "b"'] = 'c\\d\té'
+    return out
+
+--- int64's least number and the largest float64 below 2^63
+fn least_state[]
+    out = map[]
+    out['least'] = math.tensor[[-9223372036854775808.0, 9223372036854774784.0]]
     return out
 
 fn file_of[word]
@@ -81,13 +107,27 @@ fn save_disagreements[]
             out = push[out, word]
     if digest[safetensors.save[whole_state[], 'I64']] ne digest[file_of['i64']]
         out = push[out, 'I64']
+    if digest[safetensors.save[least_state[], 'I64']] ne digest[file_of['least']]
+        out = push[out, 'I64 at its ends']
+    if digest[safetensors.save[odd_state[], 'F64', odd_metadata[]]] ne digest[file_of['odd']]
+        out = push[out, 'odd names']
     return out
 
 --- every file's tensors that load as other numbers than torch's
 fn every_load_disagreement[]
     out = []
-    for word in ['f64', 'f32', 'f16', 'bf16', 'all']
+    for word in ['f64', 'f32', 'f16', 'bf16', 'all', 'edges']
         out = concat[out, load_disagreements[word]]
+    return out
+
+--- the headers pie reads and the library refuses, or the other way
+fn header_disagreements[]
+    given = frame.load['packages/nn/reference/expected/st_headers.csv']
+    out = []
+    for i in range[len[given]]
+        why = safetensors._fault[str[given.head[i]], int[given.held[i]]]
+        if (why eq '') ne (str[given.library[i]] eq 'reads')
+            out = push[out, '`given.case[i]`: the library `given.library[i]` it, pie says "`why`"']
     return out
 
 --- how far the model torch saved, run in pie, is from torch's answer
@@ -107,12 +147,26 @@ test pie_loads_what_the_library_saves[]
     h.metadata['format'] eq 'pt'
     len[h.entries] eq 4
     safetensors.header[file_of['all']].metadata['note'] eq 'a tensor of each dtype'
+    --- a header needs no more of its file than the bytes that hold it
+    len[safetensors.header[sys.slice[file_of['f64'], 0, 296]].entries] eq 4
     path = 'packages/nn/reference/data/st_all.safetensors'
     math.flatten[safetensors.tensor_of_file[path, 'f16']] eq math.tensor[[0.0999755859375, -65504.0, 0.00000005960464477539063, 1.0]]
     len[safetensors.header_of_file[path].entries] eq 14
     loaded = safetensors.load[file_of['i64']]
     math.flatten[loaded['counts']] eq whole_state[]['counts']
     loaded['steps'].shape eq [2, 1]
+
+--- a header is read or refused as the library reads or refuses it, and a
+--- file that ends before its header does is refused with its length, one
+--- past 2^63 too
+test a_header_is_read_where_the_library_reads_it[]
+    header_disagreements[] eq []
+    given = file_of['f64']
+    safetensors._cut_short[given, len[given]] eq ''
+    safetensors._cut_short[sys.slice[given, 0, 7], 7] eq 'a file starts with 8 bytes of its header\'s length, and this one holds 7'
+    safetensors._cut_short[given, 295] eq 'the header says it holds 288 bytes, past the file\'s 295'
+    safetensors._cut_short[given, 296] eq ''
+    '18446744073709551615 bytes' in safetensors._cut_short[sys.concat[sys.pack[-1, 8, little = true], given], len[given] + 8]
 
 --- a model PyTorch made and saved: pie reads its state into the same
 --- model and runs it on the input the reference ran it on

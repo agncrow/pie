@@ -6,15 +6,23 @@
 --- the tensors' bytes, little-endian, one after another. A file pie saves
 --- is the file safetensors.torch.save_file writes of the same tensors in
 --- the same dtype, byte for byte: the tensors in the order of their names,
---- the metadata's keys in theirs.
+--- the metadata's keys in theirs (the library writes two keys or more in
+--- an order that changes from one save to the next).
 ---
 --- A pie tensor holds float64 numbers: a save writes them as F64, or as
 --- F32, F16, BF16 or I64 where `dtype` says, each number rounded as
 --- PyTorch's `.to(dtype)` of a float64 tensor rounds it, to nearest and
 --- ties to even (to half precision at once, to bfloat16 through single
---- precision); a load reads every dtype the format has as float64 numbers —
---- F64, F32, F16, BF16, I64, I32, I16, I8, U64, U32, U16, U8, BOOL. A
---- tensor of no axes (shape []) loads as a vector of one number.
+--- precision), and only whole numbers taken for I64; a load reads F64,
+--- F32, F16, BF16, I64, I32, I16, I8, U64, U32, U16, U8 and BOOL as
+--- float64 numbers (the format's complex numbers and its floats of 4, 6
+--- and 8 bits a header shows and a load refuses). A tensor of no axes
+--- (shape []) loads as a vector of one number.
+---
+--- A file is held to the library's rules: one cut short, one whose
+--- tensors' bytes overlap, leave a hole or run past its end, or whose
+--- shapes ask for other bytes than theirs, stops with the reason and is
+--- never read as other numbers.
 ---
 ---     _saved = safetensors.save_file[nn.state[model, theta], 'model.safetensors']
 ---     theta = nn.from_state[model, safetensors.load_file['model.safetensors']]
@@ -48,6 +56,8 @@ fn width[dtype]
 fn save[state, dtype = 'F64', metadata = map[]]
     if not (dtype in ['F64', 'F32', 'F16', 'BF16', 'I64'])
         halt['safetensors: pie saves F64, F32, F16, BF16 or I64, not `dtype`']
+    if '__metadata__' in state
+        halt['safetensors: the header keeps the name __metadata__ for its metadata, and a tensor of that name could not be read back']
     w = width[dtype]
     pieces = []
     data = sys.bytes[0]
@@ -86,7 +96,7 @@ fn _encoded[t, dtype]
     out = sys.bytes[0]
     if dtype eq 'I64'
         for x in xs
-            if not (abs[x] lt 9223372036854775808.0) or x ne float[floor[x]]
+            if not (x gte -9223372036854775808.0 and x lt 9223372036854775808.0) or x ne float[floor[x]]
                 halt['safetensors: `x` is no int64']
             out = sys.concat[out, sys.pack[int[x], 8, little = true]]
         return out
@@ -147,24 +157,134 @@ fn _even[r]
         return f + 1
     return f
 
---- header[given]: the bytes' header: its entries in order, its metadata
+--- header[given]: the header the bytes begin with: its entries by name,
+--- its metadata. The first bytes of a file are enough, as many as hold it
 fn header[given]
-    if len[given] lt 8
-        halt['safetensors: a file starts with 8 bytes of its header\'s length, and this one holds `len[given]`']
-    n = sys.unpack[given, 0, 8, little = true, signed = false]
-    if 8 + n gt len[given]
-        halt['safetensors: the header says it holds `n` bytes, past the file\'s `len[given]`']
-    return _read_header[sys.text[sys.slice[given, 8, 8 + n]], 8 + n]
+    return _header_of[given, false]
 
-fn _read_header[head, offset]
+--- the bytes' header; `whole` says every tensor's bytes are to follow it
+fn _header_of[given, whole]
+    n = _head_length[given, len[given]]
+    held = -1
+    if whole
+        held = len[given] - 8 - n
+    return _read_header[sys.text[sys.slice[given, 8, 8 + n]], 8 + n, held]
+
+--- how many bytes the header of a file of `size` holds, as its first 8 say
+fn _head_length[given, size]
+    why = _cut_short[given, size]
+    if why ne ''
+        halt['safetensors: `why`']
+    return _unsigned[given, 0]
+
+--- why a file of `size` bytes ends before its header does, or ''
+fn _cut_short[given, size]
+    if size lt 8
+        return 'a file starts with 8 bytes of its header\'s length, and this one holds `size`'
+    if 8 + _unsigned[given, 0] gt size
+        return 'the header says it holds `_unsigned[given, 0]` bytes, past the file\'s `size`'
+    return ''
+
+--- the 8 bytes at `at` as a whole number of 0 or more: sys.unpack reads
+--- one below 2^63
+fn _unsigned[b, at]
+    return sys.unpack[b, at, 4, little = true, signed = false] + 4294967296 * sys.unpack[b, at + 4, 4, little = true, signed = false]
+
+--- the bits a number of each dtype the format has takes, 0 for no dtype
+fn _bits[dtype]
+    if dtype in ['F64', 'I64', 'U64', 'C64']
+        return 64
+    if dtype in ['F32', 'I32', 'U32']
+        return 32
+    if dtype in ['F16', 'BF16', 'I16', 'U16']
+        return 16
+    if dtype in ['I8', 'U8', 'BOOL', 'F8_E5M2', 'F8_E4M3', 'F8_E8M0']
+        return 8
+    if dtype in ['F6_E2M3', 'F6_E3M2']
+        return 6
+    if dtype eq 'F4'
+        return 4
+    return 0
+
+--- why the library refuses a header with `held` bytes after it (-1: they
+--- are not here to count), or '' where it reads it. A tensor names its
+--- dtype, its shape and the two offsets its numbers' bytes fill, and the
+--- tensors lie one after another, from the header's end to the last byte:
+--- none reads another's bytes, the header's or what the file does not hold
+fn _fault[head, held]
+    j = json[head]
+    if not j.ok
+        return 'the header is no JSON object (`j.reason`)'
+    if type[j] ne 'map'
+        return 'the header is no JSON object'
+    stops = map[]
+    marks = []
+    for name in keys[j]
+        v = j[name]
+        if name eq '__metadata__'
+            if type[v] ne 'map' and type[v] ne 'error'
+                return 'its metadata is no map of text to text'
+            if type[v] eq 'map'
+                for k in keys[v]
+                    if type[v[k]] ne 'str'
+                        return 'its metadata\'s `k` is no text'
+        else
+            if type[v] ne 'map' or type[v.dtype] ne 'str' or type[v.shape] ne 'array' or type[v.data_offsets] ne 'array'
+                return '`name` is no tensor, which has a dtype, a shape and data_offsets'
+            wide = _bits[str[v.dtype]]
+            if wide eq 0
+                return '`name`: the format has no dtype `v.dtype`'
+            count = 1
+            for i in range[len[v.shape]]
+                if type[v.shape[i]] ne 'int' or int[v.shape[i]] lt 0
+                    return '`name`: its shape is no list of whole numbers'
+                count = count * int[v.shape[i]]
+                if count gt 18446744073709551615
+                    return '`name`: its shape holds more numbers than 64 bits count'
+            if len[v.data_offsets] ne 2
+                return '`name`: its data_offsets are two, where its bytes start and stop'
+            for i in range[2]
+                if type[v.data_offsets[i]] ne 'int' or int[v.data_offsets[i]] lt 0
+                    return '`name`: its data_offsets are no whole numbers of 0 or more'
+            from = int[v.data_offsets[0]]
+            to = int[v.data_offsets[1]]
+            if to lt from
+                return '`name`: its bytes start at `from` and stop before, at `to`'
+            if (to - from) * 8 ne count * wide
+                return '`name` takes `to - from` bytes, and `count` numbers of `v.dtype` take `float[count * wide] / 8.0`'
+            if from eq to
+                marks = push[marks, from]
+            else
+                if from in stops
+                    return '`name` starts at byte `from`, where another tensor does'
+                stops[from] = to
+    at = 0
+    reached = 0
+    while at in stops
+        at = stops[at]
+        reached = reached + 1
+    if reached lt len[keys[stops]]
+        return 'its tensors overlap or leave a hole: none starts at byte `at`, where the one before stops'
+    if held gte 0 and at ne held
+        return 'its tensors take `at` bytes, and the file holds `held` after its header'
+    for s in marks
+        if s ne at and not (s in stops)
+            return 'a tensor of no bytes lies at byte `s`, inside another'
+    return ''
+
+fn _read_header[head, offset, held]
+    why = _fault[head, held]
+    if why ne ''
+        halt['safetensors: `why`']
     j = json[head]
     entries = []
     meta = map[]
     for name in keys[j]
         v = j[name]
         if name eq '__metadata__'
-            for k in keys[v]
-                meta[k] = str[v[k]]
+            if type[v] eq 'map'
+                for k in keys[v]
+                    meta[k] = str[v[k]]
         else
             dims = []
             for d in v.shape
@@ -175,7 +295,7 @@ fn _read_header[head, offset]
 --- load[given]: the tensors by name the bytes hold (safetensors.torch.load),
 --- each as float64 numbers laid in its shape
 fn load[given]
-    h = header[given]
+    h = _header_of[given, true]
     out = map[]
     for e in h.entries
         out[e.name] = _tensor[e, sys.slice[given, h.offset + e.start, h.offset + e.stop]]
@@ -189,9 +309,9 @@ fn load_file[path]
 --- header_of_file[path]: a file's header alone, its tensors' bytes left
 --- unread (safe_open's keys and metadata)
 fn header_of_file[path]
-    head = sys.file[path, 0, 8]
-    n = sys.unpack[head, 0, 8, little = true, signed = false]
-    return _read_header[sys.text[sys.file[path, 8, n]], 8 + n]
+    size = sys.filesize[path]
+    n = _head_length[sys.file[path, 0, min[size, 8]], size]
+    return _read_header[sys.text[sys.file[path, 8, n]], 8 + n, size - 8 - n]
 
 --- tensor_of_file[path, name]: one tensor of a file, the rest of its bytes
 --- left unread (safe_open's get_tensor)
@@ -202,12 +322,10 @@ fn tensor_of_file[path, name]
             return _tensor[e, sys.file[path, h.offset + e.start, e.stop - e.start]]
     halt['safetensors: no tensor `name` in `path`']
 
---- an entry's bytes as its numbers, laid in its shape
+--- an entry's bytes as its numbers, laid in its shape: the header's
+--- reading holds the two to each other
 fn _tensor[e, b]
     count = shapes.product[e.shape]
-    w = width[e.dtype]
-    if count * w ne len[b]
-        halt['safetensors: `e.name` takes `len[b]` bytes, and `count` numbers of `e.dtype` take `count * w`']
     dims = e.shape
     if len[dims] eq 0
         dims = [1]
@@ -225,10 +343,17 @@ fn _numbers[b, dtype, count]
             h = sys.unpack[b, 2 * i, 2, little = true, signed = false]
             out = push[out, _of_bits[h, dtype eq 'F16', scales]]
         return out
+    if dtype eq 'U64'
+        for i in range[count]
+            out = push[out, float[_unsigned[b, 8 * i]]]
+        return out
     w = width[dtype]
     signed = starts[dtype, 'I']
     for i in range[count]
-        out = push[out, float[sys.unpack[b, w * i, w, little = true, signed = signed]]]
+        n = sys.unpack[b, w * i, w, little = true, signed = signed]
+        if dtype eq 'BOOL' and n ne 0
+            n = 1
+        out = push[out, float[n]]
     return out
 
 --- 2^(e − 25) for half's exponents, 2^(e − 134) for bfloat16's, each
