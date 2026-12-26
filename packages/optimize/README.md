@@ -38,9 +38,17 @@ and the tensor operations the spec lists.
 | `roots` | `bisect[f, a, b]`, `brentq[f, a, b]` | a `Root[x, iterations, calls]` from an interval whose ends differ in sign — halved, or by Brent's method (scipy's `bisect`, `brentq`); an error of kind `'optimize'` where the signs agree or `f` answers NaN |
 | | `newton[f, df, x0]`, `secant[f, x0]` | Newton's method by the derivative, or the secant through two points (scipy's `newton` with and without `fprime`); an error of kind `'optimize'` where the slope is zero or fifty steps do not converge |
 | `multi` | `nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]` | a `Best[x, value, iterations, calls, gradient_calls]`: scipy's Nelder–Mead — its first simplex, its reflections, expansions, contractions and shrinks, its stopping rule |
-| | `bfgs[f, df, x0, gtol = 0.00001]` | scipy's BFGS: the running inverse Hessian, each step's length by scipy's first Wolfe line search (MINPACK's dcsrch, ported step for step); where that search fails, scipy tries a second search and this answers what it has |
+| | `bfgs[f, df, x0, gtol = 0.00001]` | scipy's BFGS: the running inverse Hessian, each step's length by scipy's first Wolfe line search (MINPACK's dcsrch, ported step for step), or by its second where the first finds none |
 
 The tolerances are scipy's defaults, and named arguments change them.
+
+A root finder that does not converge answers an error. A minimiser
+answers the point it had reached, as scipy does, and does not say that
+it stopped short (scipy's `success` is not among its fields). It stops
+at 200 iterations for each coordinate in `bfgs` and `nelder_mead`, and
+as many calls in the second; at 500 in `brent` and `bounded`; at 5000 in
+`golden`; and `bfgs` also where it finds no further step, which
+`max[abs[df[b.x]]] gt gtol` tells.
 
 ```
 use math
@@ -70,12 +78,16 @@ are scipy's (2026-12-26):
 | `bracket`, `brent`, `golden`, `bounded` | a wavy parabola from three starts, `exp(x) − 3x` | 0 | 0 | the same |
 | `bisect`, `brentq`, `newton`, `secant` | `x³ − 2x − 5`, `cos x − x`, both roots of `exp(x) − 3x` | 0 | 0 | the same |
 | `nelder_mead` | Rosenbrock in 2 and 4, a sphere in 3, Beale, Booth, Himmelblau | 0 | 0 | the same |
-| `bfgs` | the same, gradients by `grad` | 0 to 7e-15 | 0 | the same |
+| `bfgs` | the same, gradients by `grad` | 0 to 2e-14 | 0 | the same |
 
 Newton's and BFGS's derivatives come from `grad` here where scipy was
 given them written out — `cos x − x` and `exp(x) − 3x` included — and
 the points still agree, which also holds Crow's automatic
-differentiation to scipy's formulas.
+differentiation to scipy's formulas. Over 530 runs of `bfgs` on 33
+functions, from near starts and far, 512 took scipy's iterations and
+calls; in the others, most of a hundred steps or more, the last bits of
+the matrix products led a few steps apart, to the same minimum wherever
+scipy converged.
 `crow run -i packages/optimize/compare.co packages/optimize/reference/expected`
 and `crow run` print the same lines.
 

@@ -3,8 +3,9 @@
 --- contracting and shrinking it as scipy does — until its points and
 --- values are within the tolerances; `bfgs` steps along a direction the
 --- running inverse Hessian gives, each step's length chosen by the
---- More–Thuente line search scipy uses (MINPACK's dcsrch), until the
---- gradient is within `gtol`. `f` is a function of a tensor answering a
+--- More–Thuente line search scipy uses (MINPACK's dcsrch), or by the
+--- second search scipy tries where that finds none, until the gradient
+--- is within `gtol`. `f` is a function of a tensor answering a
 --- number, `df` its gradient — `grad[f]` gives it. Each stops where scipy
 --- stops and answers what scipy answers: the point, the value there, the
 --- iterations and the calls of `f`.
@@ -21,9 +22,14 @@ struct Step [stx, fx, dx, sty, fy, dy, stp, brackt]
 --- what an iteration of the search decides: the step to evaluate at (or
 --- the one converged to), the values it was given, its task and state
 struct Probe [stp, f, g, task, state]
---- a line search's outcome: the step length (meaningful when `found`),
---- the value and gradient at it, the value before, and the calls made
-struct Line [alpha, found, value, old_value, gradient, calls, gradient_calls]
+--- the last point evaluated: the value there, the gradient too when
+--- `sloped`, and the calls made so far. A point asked for twice running
+--- is evaluated once, as scipy does
+struct Seen [x, value, gradient, sloped, calls, gradient_calls]
+--- a line search's outcome: the step length, and the point it leads to
+--- with its value and gradient, when `found`; the last point tried when
+--- not
+struct Line [alpha, found, seen]
 
 --- a matrix times a vector, as a vector
 fn matvec[h, g]
@@ -54,7 +60,8 @@ fn reordered_values[xs, order]
 --- (0.00025 where the coordinate is 0); each round reflects the worst
 --- point through the others' centroid, expanding, contracting or
 --- shrinking as scipy decides; done when every point is within `xatol`
---- of the best and every value within `fatol`
+--- of the best and every value within `fatol`, or after 200 iterations or
+--- calls for each coordinate, a round cut short at the last call
 fn nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]
     n = len[x0]
     rho = 1.0
@@ -82,16 +89,14 @@ fn nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]
     sim = reordered_points[sim, order]
     fsim = reordered_values[fsim, order]
     iterations = 1
+    spent = false
     while calls lt maxfun and iterations lt maxiter
         spread_x = 0.0
         spread_f = 0.0
+        --- (a NaN stays in the spread, and is within no tolerance)
         for j in range[1, n + 1]
-            d = max[abs[sim[j] - sim[0]]]
-            if d gt spread_x
-                spread_x = d
-            e_f = abs[fsim[0] - fsim[j]]
-            if e_f gt spread_f
-                spread_f = e_f
+            spread_x = max[spread_x, max[abs[sim[j] - sim[0]]]]
+            spread_f = max[spread_f, abs[fsim[0] - fsim[j]]]
         if spread_x lte xatol and spread_f lte fatol
             break
         xbar = sim[0]
@@ -102,6 +107,8 @@ fn nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]
         fxr = f[xr]
         calls = calls + 1
         doshrink = false
+        if calls eq maxfun and (fxr lt fsim[0] or not (fxr lt fsim[n - 1]))
+            break
         if fxr lt fsim[0]
             xe = (1.0 + rho * chi) * xbar - rho * chi * sim[n]
             fxe = f[xe]
@@ -137,10 +144,14 @@ fn nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]
                         doshrink = true
                 if doshrink
                     for j in range[1, n + 1]
-                        sim[j] = sim[0] + sigma * (sim[j] - sim[0])
-                        fsim[j] = f[sim[j]]
-                        calls = calls + 1
-        iterations = iterations + 1
+                        if calls lt maxfun
+                            sim[j] = sim[0] + sigma * (sim[j] - sim[0])
+                            fsim[j] = f[sim[j]]
+                            calls = calls + 1
+                        else
+                            spent = true
+        if not spent
+            iterations = iterations + 1
         order = argsort[fsim]
         sim = reordered_points[sim, order]
         fsim = reordered_values[fsim, order]
@@ -344,30 +355,44 @@ fn iterate[st, stp0, f, g, task, ftol, gtol, xtol, stpmin, stpmax]
     moved = Search[stage, brackt, st.ginit, st.gtest, gx, gy, st.finit, fx, fy, stx, sty, stmin, stmax, width, width1]
     return Probe[stp, f, g, 'FG', moved]
 
---- the step length along `pk` from `xk`, by scipy's first Wolfe search:
---- a first guess from the value's fall last time, then dcsrch until the
+--- `f` at `x`, after `seen`
+fn _valued[f, seen, x]
+    if max[abs[x - seen.x]] eq 0.0
+        return seen
+    return Seen[x, f[x], seen.gradient, false, seen.calls + 1, seen.gradient_calls]
+
+--- and the gradient there
+fn _sloped[df, seen]
+    if seen.sloped
+        return seen
+    return Seen[seen.x, seen.value, df[seen.x], true, seen.calls, seen.gradient_calls + 1]
+
+--- the first step length to try: a guess from the value's fall last time,
+--- 1 at most, and 1 where that says nothing
+fn _first_step[phi0, old_phi0, derphi0]
+    if derphi0 ne 0.0
+        guess = 1.01 * 2.0 * (phi0 - old_phi0) / derphi0
+        if guess gte 0.0 and guess lt 1.0
+            return guess
+    return 1.0
+
+--- the step length along `pk` from the point `from`, by scipy's first
+--- Wolfe search: dcsrch from the first guess until the
 --- sufficient-decrease and curvature conditions hold (c1 = 1e-4,
 --- c2 = 0.9), a hundred evaluations at most
-fn line_search[f, df, xk, pk, gfk, phi0, old_phi0]
+fn line_search[f, df, from, pk, old_phi0]
     c1 = 0.0001
     c2 = 0.9
     xtol = 10.0 ^ (0 - 14)
     amin = 10.0 ^ (0 - 100)
     amax = 10.0 ^ 100
-    derphi0 = dot[gfk, pk]
-    alpha1 = 1.0
-    if derphi0 ne 0.0
-        alpha1 = min[1.0, 1.01 * 2.0 * (phi0 - old_phi0) / derphi0]
-        if alpha1 lt 0.0
-            alpha1 = 1.0
+    derphi0 = dot[from.gradient, pk]
     st = Search[0, false, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-    phi1 = phi0
+    phi1 = from.value
     derphi1 = derphi0
     task = 'START'
-    stp = alpha1
-    gval = gfk
-    calls = 0
-    gcalls = 0
+    stp = _first_step[from.value, old_phi0, derphi0]
+    seen = from
     --- (stepped in order: each round reads the last, and may stop)
     tries = 0
     while tries lt 100
@@ -380,53 +405,162 @@ fn line_search[f, df, xk, pk, gfk, phi0, old_phi0]
             task = 'WARNING'
             break
         if task eq 'FG'
-            at = xk + stp * pk
-            phi1 = f[at]
-            calls = calls + 1
-            gval = df[at]
-            gcalls = gcalls + 1
-            derphi1 = dot[gval, pk]
+            seen = _sloped[df, _valued[f, seen, from.x + stp * pk]]
+            phi1 = seen.value
+            derphi1 = dot[seen.gradient, pk]
         else
             break
-    return Line[stp, task eq 'CONVERGENCE', phi1, phi0, gval, calls, gcalls]
+    return Line[stp, task eq 'CONVERGENCE', seen]
+
+--- the least point of the cubic through (a, fa) with the slope fpa,
+--- (b, fb) and (c, fc); not a finite number where it has none
+fn _cubic_least[a, fa, fpa, b, fb, c, fc]
+    db = b - a
+    dc = c - a
+    denom = (db * dc) ^ 2 * (db - dc)
+    r1 = fb - fa - fpa * db
+    r2 = fc - fa - fpa * dc
+    third = (dc ^ 2 * r1 - db ^ 2 * r2) / denom
+    second = (db ^ 3 * r2 - dc ^ 3 * r1) / denom
+    return a + (sqrt[second * second - 3.0 * third * fpa] - second) / (3.0 * third)
+
+--- the least point of the parabola through (a, fa) with the slope fpa and
+--- (b, fb); not a finite number where it has none
+fn _quadratic_least[a, fa, fpa, b, fb]
+    db = b - a
+    second = (fb - fa - fpa * db) / (db * db)
+    return a - fpa / (2.0 * second)
+
+--- the interval between two steps narrowed to one that meets both
+--- conditions (`_zoom` in scipy; algorithm 3.6 of Nocedal and Wright): the
+--- cubic's least point, or the parabola's where that lies too near an
+--- end, or the middle where that does too; eleven tries at most
+fn _zoom[f, df, from, pk, last, lo, hi, value_lo, value_hi, slope_lo]
+    c1 = 0.0001
+    c2 = 0.9
+    phi0 = from.value
+    derphi0 = dot[from.gradient, pk]
+    a_lo = lo
+    a_hi = hi
+    phi_lo = value_lo
+    phi_hi = value_hi
+    derphi_lo = slope_lo
+    a_rec = 0.0
+    phi_rec = phi0
+    seen = last
+    i = 0
+    while i lt 11
+        dalpha = a_hi - a_lo
+        a = min[a_lo, a_hi]
+        b = max[a_lo, a_hi]
+        a_j = nan
+        if i gt 0
+            a_j = _cubic_least[a_lo, phi_lo, derphi_lo, a_hi, phi_hi, a_rec, phi_rec]
+        if not (a_j lte b - 0.2 * dalpha and a_j gte a + 0.2 * dalpha)
+            a_j = _quadratic_least[a_lo, phi_lo, derphi_lo, a_hi, phi_hi]
+            if not (a_j lte b - 0.1 * dalpha and a_j gte a + 0.1 * dalpha)
+                a_j = a_lo + 0.5 * dalpha
+        seen = _valued[f, seen, from.x + a_j * pk]
+        phi_j = seen.value
+        if phi_j gt phi0 + c1 * a_j * derphi0 or phi_j gte phi_lo
+            a_rec = a_hi
+            phi_rec = phi_hi
+            a_hi = a_j
+            phi_hi = phi_j
+        else
+            seen = _sloped[df, seen]
+            derphi_j = dot[seen.gradient, pk]
+            if abs[derphi_j] lte 0.0 - c2 * derphi0
+                return Line[a_j, true, seen]
+            if derphi_j * (a_hi - a_lo) gte 0.0
+                a_rec = a_hi
+                phi_rec = phi_hi
+                a_hi = a_lo
+                phi_hi = phi_lo
+            else
+                a_rec = a_lo
+                phi_rec = phi_lo
+            a_lo = a_j
+            phi_lo = phi_j
+            derphi_lo = derphi_j
+        i = i + 1
+    return Line[0.0, false, seen]
+
+--- scipy's second Wolfe search, for where the first finds no step (its
+--- line_search_wolfe2; algorithm 3.5 of Nocedal and Wright): the step
+--- doubled from the same first guess until one meets both conditions or
+--- two hold one between them; after ten doublings the last is taken as
+--- it stands. `last` is the point the first search tried last
+fn second_search[f, df, from, pk, old_phi0, last]
+    c1 = 0.0001
+    c2 = 0.9
+    amax = 10.0 ^ 100
+    phi0 = from.value
+    derphi0 = dot[from.gradient, pk]
+    alpha0 = 0.0
+    alpha1 = _first_step[phi0, old_phi0, derphi0]
+    phi_a0 = phi0
+    derphi_a0 = derphi0
+    seen = _valued[f, last, from.x + alpha1 * pk]
+    i = 0
+    while i lt 10
+        if alpha1 eq 0.0 or alpha0 gt amax
+            return Line[0.0, false, seen]
+        phi_a1 = seen.value
+        if phi_a1 gt phi0 + c1 * alpha1 * derphi0 or (phi_a1 gte phi_a0 and i gt 0)
+            return _zoom[f, df, from, pk, seen, alpha0, alpha1, phi_a0, phi_a1, derphi_a0]
+        seen = _sloped[df, seen]
+        derphi_a1 = dot[seen.gradient, pk]
+        if abs[derphi_a1] lte 0.0 - c2 * derphi0
+            return Line[alpha1, true, seen]
+        if derphi_a1 gte 0.0
+            return _zoom[f, df, from, pk, seen, alpha1, alpha0, phi_a1, phi_a0, derphi_a1]
+        alpha0 = alpha1
+        alpha1 = min[2.0 * alpha1, amax]
+        phi_a0 = phi_a1
+        derphi_a0 = derphi_a1
+        seen = _valued[f, seen, from.x + alpha1 * pk]
+        i = i + 1
+    return Line[alpha1, true, _sloped[df, seen]]
 
 --- BFGS from `x0`: the direction −H·g with H the running inverse Hessian
 --- (the identity at first, updated by each step and the gradient's
---- change), the step's length by `line_search`, until the gradient's
---- largest component is within `gtol` — or the line search fails, where
---- scipy would try its second search, and this answers what it has
+--- change), the step's length by `line_search`, or by `second_search`
+--- where that finds none, until the gradient's largest component is
+--- within `gtol` — or neither search finds a step, the value is no longer
+--- finite, or 200 iterations for each coordinate have run, where it
+--- answers what it has
 fn bfgs[f, df, x0, gtol = 0.00001]
     n = len[x0]
     maxiter = n * 200
-    old_fval = f[x0]
-    gfk = df[x0]
-    calls = 1
-    gcalls = 1
+    at = Seen[x0, f[x0], df[x0], true, 1, 1]
     k = 0
     identity = eye[n]
     hk = eye[n]
-    old_old_fval = old_fval + norm[gfk] / 2.0
-    xk = x0
-    gnorm = max[abs[gfk]]
+    old_old_fval = at.value + norm[at.gradient] / 2.0
+    gnorm = max[abs[at.gradient]]
+    calls = 1
+    gcalls = 1
     while gnorm gt gtol and k lt maxiter
-        pk = 0.0 - matvec[hk, gfk]
-        line = line_search[f, df, xk, pk, gfk, old_fval, old_old_fval]
-        calls = calls + line.calls
-        gcalls = gcalls + line.gradient_calls
+        pk = 0.0 - matvec[hk, at.gradient]
+        line = line_search[f, df, at, pk, old_old_fval]
+        if not line.found
+            line = second_search[f, df, at, pk, old_old_fval, line.seen]
+        calls = line.seen.calls
+        gcalls = line.seen.gradient_calls
         if not line.found
             break
-        old_old_fval = line.old_value
-        old_fval = line.value
         sk = line.alpha * pk
-        xk = xk + sk
-        gfkp1 = line.gradient
-        yk = gfkp1 - gfk
-        gfk = gfkp1
+        yk = line.seen.gradient - at.gradient
+        old_old_fval = at.value
+        at = line.seen
         k = k + 1
-        gnorm = max[abs[gfk]]
+        gnorm = max[abs[at.gradient]]
         if gnorm lte gtol
             break
         if line.alpha * norm[pk] lte 0.0
+            break
+        if not (abs[at.value] lt inf)
             break
         rhok_inv = dot[yk, sk]
         rhok = 1000.0
@@ -434,8 +568,8 @@ fn bfgs[f, df, x0, gtol = 0.00001]
             rhok = 1.0 / rhok_inv
         a1 = identity - outer[sk, yk] * rhok
         a2 = identity - outer[yk, sk] * rhok
-        hk = a1 * (hk * a2) + rhok * outer[sk, sk]
-    return Best[xk, old_fval, k, calls, gcalls]
+        hk = a1 * (hk * a2) + outer[rhok * sk, sk]
+    return Best[at.x, at.value, k, calls, gcalls]
 
 --- Booth's function of a vector of two, written over whole tensors so
 --- that `grad` differentiates it
@@ -472,3 +606,55 @@ test steps_by_the_inverse_hessian_as_scipy_does[]
     s = bfgs[sphere, grad[sphere], tensor[[3.0, -4.0, 5.0]]]
     assert[s.iterations eq 3 and s.calls eq 4]
     assert[abs[s.value] lt 0.000000000000000000001]
+
+--- Rosenbrock's valley in as many coordinates as it is handed
+fn valley[x]
+    t = 0.0
+    for i in range[len[x] - 1]
+        a = x[i + 1] - x[i] * x[i]
+        b = 1.0 - x[i]
+        t = t + (100.0 * (a * a) + b * b)
+    return t
+
+fn unknown[x]
+    return nan * x[0]
+
+--- where Nelder–Mead has not converged it stops at scipy's call and
+--- answers scipy's point (scipy 1.18.1 from ten twos: 2000 calls, within
+--- the 1432nd iteration), and values that are NaN never count as
+--- converged: it runs to the limit
+test stops_the_simplex_at_its_limit[]
+    b = nelder_mead[valley, tensor[[2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]]]
+    assert[b.iterations eq 1432 and b.calls eq 2000]
+    assert[abs[b.value - 0.033533164662314666] lt 0.000000000001]
+    assert[abs[b.x[0] - 0.9957914073758908] lt 0.000000000001]
+    lost = nelder_mead[unknown, tensor[[1.0, 1.0]]]
+    assert[lost.iterations eq 100 and lost.calls eq 400]
+
+--- lowest at 4, and flatter the farther off
+fn dish[x]
+    return sum[5.0 * ln[x] + 20.0 * x .^ -1.0]
+
+fn dish_slope[x]
+    return 5.0 * x .^ -1.0 - 20.0 * x .^ -2.0
+
+fn steep[x]
+    return sum[exp[0.5 * x .^ 2]]
+
+fn steep_slope[x]
+    return x .* exp[0.5 * x .^ 2]
+
+--- a step the first search does not find is found by the second, and the
+--- run ends where scipy's does: scipy 1.18.1's points, iterations and
+--- calls. From 50 neither search finds the second step, and what it has
+--- is the answer, as scipy's is (its `success` is false there)
+test tries_the_second_search_as_scipy_does[]
+    b = bfgs[dish, dish_slope, tensor[[45.0]]]
+    assert[abs[b.x[0] - 4.000021554703338] lt 0.000000001]
+    assert[b.iterations eq 4 and b.calls eq 27 and b.gradient_calls eq 27]
+    s = bfgs[steep, steep_slope, tensor[[-3.0, 6.0]]]
+    assert[max[abs[s.x]] lt 0.000001 and s.iterations eq 47]
+    assert[s.calls eq 60 and s.gradient_calls eq 55]
+    far = bfgs[dish, dish_slope, tensor[[50.0]]]
+    assert[abs[far.x[0] - 4.210384639941253] lt 0.000000001]
+    assert[far.iterations eq 1 and far.calls eq 35 and far.gradient_calls eq 28]
