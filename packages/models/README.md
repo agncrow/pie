@@ -79,8 +79,10 @@ holds a target (or a class) for each.
 - `bayes` fits one normal per feature per class, a variance floored so a
   constant feature still has a density, and classes by log prior plus log
   densities.
-- `pca` takes the first `k` rows of Vᵀ from the SVD of the centred matrix;
-  `explained` is each component's share of the variance.
+- `pca` takes the first `k` rows of Vᵀ from the SVD of the centred matrix,
+  `k` at most the fewer of the samples and the features; `explained` is each
+  component's share of the variance. A component's sign is the
+  decomposition's, and may be the opposite of scikit-learn's.
 - `forest` grows each tree on a bootstrap sample drawn from `seed`.
 - `boost` fits as scikit-learn's `GradientBoostingRegressor` and
   `GradientBoostingClassifier` do: each stage's tree is fitted to the
