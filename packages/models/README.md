@@ -14,7 +14,7 @@ the same way every run, and answers the same in `crow run -i` and
 `crow run`.
 
 ```
-deps = map[models = 'github.com/agncrow/crow/packages/models@main']
+deps = map[models = 'github.com/agncrow/pie/packages/models@v0.1.0']
 ```
 
 `crow install` checks the package out into `crow_modules/models`, and
