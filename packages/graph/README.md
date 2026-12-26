@@ -25,17 +25,21 @@ use graph.graph, graph.paths, graph.rank
 A node is named by text. `of_edges[edges, directed]` builds a graph from
 `Edge[a, b, weight]` records — an edge runs both ways unless `directed`
 — and `add[g, a, b, weight]` adds one; `add_node[g, name]` a node no
-edge touches. Inside, a node has an index, the order it was added in,
-and a list of `Arc[to, weight]` in the order its edges were added, so a
-walk visits neighbours in that order, as networkx does.
+edge touches. There is one edge between two nodes, as in networkx's
+`Graph` and `DiGraph`: one given again (or, undirected, turned round)
+takes the new weight and keeps its place. Inside, a node has an index,
+the order it was added in, and a list of `Arc[to, weight]` in the order
+its edges were added, so a walk visits neighbours in that order, as
+networkx does. `of_edges` takes many edges at once; `add` looks through
+a node's arcs for each.
 
 | File | Function | Answer |
 |------|----------|--------|
 | `graph` | `of_edges[edges, directed]`, `add[g, a, b, weight]`, `add_node[g, name]`, `reversed[g]` | a `Graph[names, index, arcs, directed]` |
-| | `neighbors[g, name]`, `degree[g, name]`, `in_degree[g, name]` | the names an arc leads to; how many arcs leave, how many reach |
+| | `neighbors[g, name]`, `degree[g, name]`, `in_degree[g, name]` | the names an arc leads to; how many arcs leave (undirected, the degree: an edge from a node to itself counts twice), how many reach |
 | | `bfs[g, start]`, `dfs[g, start]` | the names reached, in the order found or entered |
 | | `hops[g, start]` | a map from each reached name to its arcs from `start` |
-| | `components[g]`, `strongly_connected[g]` | lists of names: what reaches each other, and what reaches each other both ways (Kosaraju) |
+| | `components[g]`, `strongly_connected[g]` | lists of names: the pieces of an undirected graph (a directed one is an error of kind `'graph'`), and what reaches each other both ways in a directed one (Kosaraju) |
 | | `topological[g]` | the names in an order every arc runs forward in, the smallest name first among those ready; an error of kind `'graph'` where there is a cycle |
 | `paths` | `dijkstra[g, start]` | a `Reach`: `distance[r, name]` the shortest distance by the weights (an error of kind `'graph'` where not reached), `path[r, name]` the names from the start (empty where not reached) |
 | | `spanning[g]` | a `Tree[edges, weight]`: Kruskal's minimum spanning tree, a forest where the graph is in pieces |

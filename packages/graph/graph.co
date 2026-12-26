@@ -16,6 +16,9 @@ struct Edge [a, b, weight]
 struct Graph [names, index, arcs, directed]
 --- a walk's state: which indices it has seen, and the order it took
 struct Walk [seen, order]
+--- a node waiting to be taken: the least `key` first, and of those alike
+--- the least `count`
+struct Turn [key, count, node]
 
 fn new[directed]
     return Graph[[], map[], [], directed]
@@ -24,42 +27,87 @@ fn new[directed]
 fn add_node[g, name]
     if name in g.index
         return g
-    names = push[g.names, name]
-    index = set[g.index, name, len[g.names]]
-    arcs = push[g.arcs, []]
-    return Graph[names, index, arcs, g.directed]
+    g.index[name] = len[g.names]
+    g.names = push[g.names, name]
+    g.arcs = push[g.arcs, []]
+    return g
 
---- the graph with an edge from `a` to `b` — and back, unless directed
+--- where the arc from `i` to `j` stands in its row, −1 where there is none
+fn _place[g, i, j]
+    k = 0
+    for arc in g.arcs[i]
+        if arc.to eq j
+            return k
+        k = k + 1
+    return -1
+
+--- the graph with an edge from `a` to `b` — and back, unless directed. An
+--- edge it has already takes the new weight and keeps its place, as
+--- networkx's add_edge does
 fn add[g, a, b, weight]
+    fresh = a not in g.index or b not in g.index
     g = add_node[g, a]
     g = add_node[g, b]
-    ia = g.index[a]
-    ib = g.index[b]
-    arcs = g.arcs
-    row = arcs[ia]
-    row = push[row, Arc[ib, weight]]
-    arcs[ia] = row
-    if not g.directed and ia ne ib
-        back = arcs[ib]
-        back = push[back, Arc[ia, weight]]
-        arcs[ib] = back
-    return Graph[g.names, g.index, arcs, g.directed]
+    i = g.index[a]
+    j = g.index[b]
+    --- (a new node has no edge yet, and an edge both ways is in both rows
+    --- or in neither, so the shorter tells)
+    p, q = i, j
+    if not g.directed and len[g.arcs[j]] lt len[g.arcs[i]]
+        p, q = j, i
+    if fresh or _place[g, p, q] lt 0
+        g.arcs[i] = push[g.arcs[i], Arc[j, weight]]
+        if not g.directed and i ne j
+            g.arcs[j] = push[g.arcs[j], Arc[i, weight]]
+        return g
+    k = _place[g, i, j]
+    g.arcs[i][k] = Arc[j, weight]
+    if not g.directed
+        k = _place[g, j, i]
+        g.arcs[j][k] = Arc[i, weight]
+    return g
 
+--- an edge's two nodes as one number, the lesser first where it runs both
+--- ways
+fn _pair[g, edge]
+    i = g.index[edge.a]
+    j = g.index[edge.b]
+    if not g.directed and j lt i
+        return j * len[g.names] + i
+    return i * len[g.names] + j
+
+--- the graph of the edges, in order: what `add` makes of them one by one
 fn of_edges[edges, directed]
     g = new[directed]
     for edge in edges
-        g = add[g, edge.a, edge.b, edge.weight]
+        g = add_node[g, edge.a]
+        g = add_node[g, edge.b]
+    --- (each edge's last weight by its two nodes, so one given again is
+    --- found without a search through a row)
+    weights = map[]
+    first = []
+    for edge in edges
+        key = _pair[g, edge]
+        if key not in weights
+            first = push[first, edge]
+        weights[key] = edge.weight
+    for edge in first
+        i = g.index[edge.a]
+        j = g.index[edge.b]
+        weight = weights[_pair[g, edge]]
+        g.arcs[i] = push[g.arcs[i], Arc[j, weight]]
+        if not directed and i ne j
+            g.arcs[j] = push[g.arcs[j], Arc[i, weight]]
     return g
 
 --- the graph with every arc turned around
 fn reversed[g]
-    r = new[true]
-    for name in g.names
-        r = add_node[r, name]
+    arcs = for i in range[len[g.names]]
+        []
     for i in range[len[g.names]]
         for arc in g.arcs[i]
-            r = add[r, g.names[arc.to], g.names[i], arc.weight]
-    return r
+            arcs[arc.to] = push[arcs[arc.to], Arc[i, arc.weight]]
+    return Graph[g.names, g.index, arcs, true]
 
 --- the names a node's arcs lead to, in order
 fn neighbors[g, name]
@@ -68,9 +116,14 @@ fn neighbors[g, name]
         out = push[out, g.names[arc.to]]
     return out
 
---- how many arcs leave a node (its degree, undirected)
+--- how many arcs leave a node; undirected, its degree, where an edge from
+--- it to itself counts twice, as networkx counts it
 fn degree[g, name]
-    return len[g.arcs[g.index[name]]]
+    i = g.index[name]
+    n = len[g.arcs[i]]
+    if not g.directed and _place[g, i, i] gte 0
+        n = n + 1
+    return n
 
 --- how many arcs reach a node
 fn in_degree[g, name]
@@ -102,13 +155,20 @@ fn bfs[g, start]
                 queue = push[queue, arc.to]
     return out
 
+--- the walk gone on with from node `i`, depth first: the nodes it enters,
+--- in order. (Those still to enter are held in a list, the next one last:
+--- a graph may be deeper than calls may be)
 fn visit[g, i, walk]
-    seen = walk.seen
-    seen[i] = true
-    walk = Walk[seen, push[walk.order, i]]
-    for arc in g.arcs[i]
-        if not walk.seen[arc.to]
-            walk = visit[g, arc.to, walk]
+    ahead = [i]
+    while len[ahead] gt 0
+        i = ahead[len[ahead] - 1]
+        ahead = pop[ahead]
+        if not walk.seen[i]
+            walk.seen[i] = true
+            walk.order = push[walk.order, i]
+            for arc in reverse[g.arcs[i]]
+                if not walk.seen[arc.to]
+                    ahead = push[ahead, arc.to]
     return walk
 
 --- the names reached from `start`, depth first, in the order entered
@@ -143,9 +203,13 @@ fn hops[g, start]
             out = set[out, g.names[i], dist[i]]
     return out
 
---- the nodes reachable from each other along the arcs, as lists of names,
---- each in the order found from its first node
+--- the pieces of an undirected graph — the nodes that reach each other —
+--- as lists of names, each in the order found from its first node. A
+--- directed graph is an error of kind 'graph': what its arcs reach depends
+--- on the node a walk begins from
 fn components[g]
+    if g.directed
+        return error['graph: components takes an undirected graph; strongly_connected takes a directed one', 'graph']
     n = len[g.names]
     label = for i in range[n]
         -1
@@ -167,14 +231,25 @@ fn components[g]
             out = push[out, members]
     return out
 
+--- the walk gone on with from node `i`, depth first: the nodes in the
+--- order it leaves them
 fn finish[g, i, walk]
-    seen = walk.seen
-    seen[i] = true
-    walk = Walk[seen, walk.order]
-    for arc in g.arcs[i]
-        if not walk.seen[arc.to]
-            walk = finish[g, arc.to, walk]
-    return Walk[walk.seen, push[walk.order, i]]
+    --- (a node entered stays in the list as −1 − its index, below those
+    --- its arcs lead to, and is left when that comes up)
+    ahead = [i]
+    while len[ahead] gt 0
+        i = ahead[len[ahead] - 1]
+        ahead = pop[ahead]
+        if i lt 0
+            walk.order = push[walk.order, -1 - i]
+        else
+            if not walk.seen[i]
+                walk.seen[i] = true
+                ahead = push[ahead, -1 - i]
+                for arc in reverse[g.arcs[i]]
+                    if not walk.seen[arc.to]
+                        ahead = push[ahead, arc.to]
+    return walk
 
 --- the strongly connected components of a directed graph: the nodes that
 --- reach each other both ways (Kosaraju's two walks)
@@ -207,6 +282,42 @@ fn strongly_connected[g]
             out = push[out, members]
     return out
 
+fn _before[a, b]
+    return a.key lt b.key or (a.key eq b.key and a.count lt b.count)
+
+--- the queue with one more turn. It is a heap: no turn comes before the
+--- one at half its place, so the first is the next to be taken
+fn _queued[queue, turn]
+    at = len[queue]
+    queue = push[queue, turn]
+    while at gt 0
+        up = (at - 1) / 2
+        if not _before[turn, queue[up]]
+            break
+        queue[at] = queue[up]
+        at = up
+    queue[at] = turn
+    return queue
+
+--- the queue without its first turn
+fn _taken[queue]
+    turn = queue[len[queue] - 1]
+    queue = pop[queue]
+    n = len[queue]
+    if n eq 0
+        return queue
+    at = 0
+    while 2 * at + 1 lt n
+        down = 2 * at + 1
+        if down + 1 lt n and _before[queue[down + 1], queue[down]]
+            down = down + 1
+        if not _before[queue[down], turn]
+            break
+        queue[at] = queue[down]
+        at = down
+    queue[at] = turn
+    return queue
+
 --- the names in an order every arc runs forward in, the smallest name
 --- first among those ready; a cycle is an error of kind 'graph'
 fn topological[g]
@@ -216,20 +327,24 @@ fn topological[g]
     for row in g.arcs
         for arc in row
             indeg[arc.to] = indeg[arc.to] + 1
+    place = for i in range[n]
+        0
+    sorted = sort[g.names]
+    for p in range[n]
+        place[g.index[sorted[p]]] = p
     ready = []
     for i in range[n]
         if indeg[i] eq 0
-            ready = push[ready, g.names[i]]
+            ready = _queued[ready, Turn[0.0, place[i], i]]
     out = []
     while len[ready] gt 0
-        ready = sort[ready]
-        name = ready[0]
-        ready = slice[ready, 1, len[ready]]
-        out = push[out, name]
-        for arc in g.arcs[g.index[name]]
+        i = ready[0].node
+        ready = _taken[ready]
+        out = push[out, g.names[i]]
+        for arc in g.arcs[i]
             indeg[arc.to] = indeg[arc.to] - 1
             if indeg[arc.to] eq 0
-                ready = push[ready, g.names[arc.to]]
+                ready = _queued[ready, Turn[0.0, place[arc.to], arc.to]]
     if len[out] lt n
         return error['graph: a cycle leaves no order', 'graph']
     return out
@@ -263,3 +378,46 @@ test orders_a_directed_graph[]
     assert[not topological[g].ok]
     dag = of_edges[[Edge['b', 'd', 1.0], Edge['a', 'd', 1.0], Edge['d', 'c', 1.0], Edge['a', 'b', 1.0]], true]
     assert[topological[dag] eq ['a', 'b', 'd', 'c']]
+
+--- an edge given again takes the new weight and keeps its place, one way
+--- or both, from a list or added; a loop counts twice in a degree
+--- (networkx 3.6.1's neighbours, weights and degrees)
+test keeps_one_edge_between_two_nodes[]
+    twice = [Edge['a', 'b', 1.0], Edge['a', 'c', 1.0], Edge['b', 'a', 5.0]]
+    g = of_edges[twice, false]
+    h = new[false]
+    for edge in twice
+        h = add[h, edge.a, edge.b, edge.weight]
+    assert[h eq g]
+    assert[neighbors[g, 'a'] eq ['b', 'c']]
+    assert[degree[g, 'a'] eq 2 and degree[g, 'b'] eq 1]
+    assert[g.arcs[0][0].weight eq 5.0 and g.arcs[1][0].weight eq 5.0]
+    there = [Edge['a', 'b', 1.0], Edge['b', 'a', 2.0], Edge['a', 'c', 4.0], Edge['a', 'b', 3.0]]
+    d = of_edges[there, true]
+    k = new[true]
+    for edge in there
+        k = add[k, edge.a, edge.b, edge.weight]
+    assert[k eq d]
+    assert[neighbors[d, 'a'] eq ['b', 'c'] and in_degree[d, 'b'] eq 1]
+    assert[d.arcs[0][0].weight eq 3.0 and d.arcs[1][0].weight eq 2.0]
+    loop = [Edge['a', 'a', 1.0], Edge['a', 'b', 1.0]]
+    assert[degree[of_edges[loop, false], 'a'] eq 3]
+    assert[degree[of_edges[loop, true], 'a'] eq 2]
+
+--- a path of 12000 nodes, longer than calls may go deep
+test walks_a_long_path[]
+    edges = for i in range[11999]
+        Edge['`i`', '`i + 1`', 1.0]
+    g = of_edges[edges, true]
+    assert[dfs[g, '0'] eq g.names]
+    assert[len[strongly_connected[g]] eq 12000]
+    assert[topological[g] eq g.names]
+
+--- a directed graph has no components of this kind: a -> b <- c came in
+--- two pieces, or in three where b was added first
+test takes_components_of_an_undirected_graph[]
+    arrows = [Edge['a', 'b', 1.0], Edge['c', 'b', 1.0]]
+    pieces = components[of_edges[arrows, true]]
+    assert[not pieces.ok]
+    assert[pieces.kind eq 'graph']
+    assert[components[of_edges[arrows, false]] eq [['a', 'b', 'c']]]
