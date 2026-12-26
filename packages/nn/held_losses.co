@@ -21,8 +21,14 @@ struct Dims [x1, x2, x3, x4]
 --- their sizes here
 fn applied[name, d, x1, x2, x3, x4]
     a = shapes.laid[x1, d.x1]
+    if not a.ok
+        return a
     b = shapes.laid[x2, d.x2]
+    if not b.ok
+        return b
     c = shapes.laid[x3, d.x3]
+    if not c.ok
+        return c
     if name eq 'ce_none_counted' or name eq 'ce_ignored_hollow'
         return tensor[[F.cross_entropy[a, b]]]
     if name eq 'ce_none_counted_smoothed' or name eq 'ce_two_counted_smoothed'
