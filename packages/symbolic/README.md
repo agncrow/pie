@@ -54,36 +54,46 @@ constants, and changed by PySR's mutations — `mutate_constant`,
 
 ## Against PySR
 
-The parts that are deterministic agree with Python exactly: every
-equation the search prints, evaluated by sympy on the same data, has the
-loss Crow reported (to 1e-12), and the scores follow PySR's rule. The
-search itself is stochastic, so the two find different equations from a
-seed and are compared on what they recover. `compare.co` runs four known
-formulas (sixty samples each, four seeds, 40 iterations of 8 populations
-of 33 with 100 cycles, equations of 14 nodes at most) against PySR at the
-same budget (2026-10-06, one machine):
+Every equation the search prints, read by sympy on the same data, has the
+loss Crow reported (to 1e-15), and the scores and the best of a front are
+those PySR's own functions give for it. The search itself is stochastic,
+so the two find different equations from a seed and are compared on what
+they recover. `compare.co` runs four known formulas at the budget PySR
+was given for them: sixty samples each, eight seeds, 40 iterations of 8
+populations of 33 with 100 cycles, equations of 14 nodes at most. The
+samples and PySR's answers are in `reference/`, written by its
+`reference.py` with PySR 2.6.2 over SymbolicRegression.jl 2.6.0
+(2026-12-26; exact is a loss under 1e-12):
 
-| formula | Crow, compiled | PySR |
+| formula | Crow | PySR |
 |---|---|---|
-| `2.5 x0² − sin(x1)` | exact, 4 of 4 seeds (`((x0 * x0) * 2.5) - sin(x1)`), ~22 s a run | exact, 4 of 4, 0.3 s a run |
-| Nguyen-1, `x³ + x² + x` | exact, 4 of 4, ~18 s | exact, 4 of 4, 0.2 s |
-| Nguyen-5, `sin(x²) cos(x) − 1` | loss 1e-5 to 5e-5, ~20 s | exact in 3 of 4, 0.3 s |
-| Nguyen-7, `ln(x+1) + ln(x²+1)` | loss 2e-5 to 7e-4, ~23 s | loss 1e-5 to 2e-5, 0.3 s |
+| `2.5 x0² − sin(x1)` | exact in 7 of 8 | exact in 8 of 8 |
+| Nguyen-1, `x³ + x² + x` | exact in 7 of 8 | exact in 8 of 8 |
+| Nguyen-5, `sin(x²) cos(x) − 1` | median loss 5e-6, worst 3e-5 | exact in 1 of 8, median loss 9e-6, worst 6e-5 |
+| Nguyen-7, `ln(x+1) + ln(x²+1)` | median loss 8e-6, worst 7e-5 | median loss 1e-5, worst 9e-5 |
 
-Re-measured 2026-10-11, Crow's side only, after `and` and `or` began
-deciding from the left — the tournament's `place lt n - 1 and rand[] gt p`
-no longer draws once the left decides, so a seed is a different stream —
-on data drawn anew (sixty samples each, Nguyen's ranges; the files of
-2026-10-06 are gone) with eight seeds: `2.5 x0² − sin(x1)` exact in 5 of
-8, Nguyen-1 in 7 of 8, Nguyen-5 median loss 2e-4, Nguyen-7 median 6e-4,
-2–3 s a run compiled. The build before the change, on the same data: 6 of
-8, 7 of 8, 6e-5 and 5e-4, the same worst runs — the same search within the
-noise of eight seeds.
+A run took 15 s of processor time compiled and 0.6 s in PySR, on one busy
+machine: Julia runs the evolution some twenty-five times faster. Four
+short searches took 1.5 s interpreted and 0.5 s compiled. Crow's search
+is the place to spend a compiled program's time, not the interpreter's.
 
-PySR's Julia runs its evolution some seventy times faster per step, so
-its default budget (380 cycles) costs it under a second where Crow's
-compiled search takes a minute and a half; the interpreter is ten times
-slower again. Where the two differ in what they find, PySR's adaptive
-parsimony is a likely reason: the frequency term is not implemented.
-Crow's search is the place to spend a compiled program's time, not the
-interpreter's.
+Where the search is not PySR's:
+
+- PySR weighs a complexity by how often it is met (`use_frequency`, on by
+  default), so that no one size takes a population over; nothing does
+  here. At a quarter of the budget PySR ended at a lone constant in 2 to
+  4 of 48 searches for Nguyen-5 without it, and in none with it.
+- `add` puts its operator in a leaf's place; PySR's puts it as often
+  above the whole tree.
+- A mutation that is not kept puts its parent back as the youngest
+  member, as PySR does only with `skip_mutation_failures` off.
+- A child over the size limit is dropped; PySR tries up to ten times for
+  one within it.
+- The constants' gradient is by central differences, and a step is
+  shortened to the least of a parabola (a cubic in Julia's Optim).
+- Migrants come from the whole hall of fame, PySR's from its Pareto
+  front, and none pass from one population to another.
+
+`crow run packages/symbolic/compare.co packages/symbolic/reference`
+prints a line for each run and the counts for each formula; two numbers
+after the folder run some of the seeds (`0 1`, the first alone).

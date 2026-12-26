@@ -1,25 +1,54 @@
---- the search on four known formulas, four seeds each, at the budget PySR
---- was given for the same (40 iterations, 8 populations of 33, 100
---- cycles): the lowest loss on the front, its complexity and equation
+--- The search held against PySR: a folder (reference/, written by its
+--- reference.py) with sixty samples of four known formulas in data/ and
+--- what PySR found in them in expected/pysr.csv, eight seeds each at the
+--- budget the search has here: 40 iterations, 8 populations of 33, 100
+--- cycles, equations of 14 nodes at most. A line a run — the lowest loss
+--- on the front, its complexity and its equation — and a line a formula:
+--- how many runs found it (a loss under 1e-12) and the median loss, of
+--- each. Two numbers after the folder run some of the seeds, from the
+--- first to before the second
 use math, frame
 use search
 
 folder = args[][0]
+from_seed = 0
+to_seed = 8
+if len[args[]] gt 2
+    from_seed = int[args[][1]]
+    to_seed = int[args[][2]]
+theirs = frame.load['`folder`/expected/pysr.csv']
+
+--- a loss in powers of ten: 2.3e-33
+fn short[v]
+    if v eq 0.0
+        return '0'
+    k = floor[log10[v]]
+    return '`fmt[v / 10.0 ^ k, decimals = 1]`e`k`'
+
+--- how many of the runs found the formula, and the median loss
+fn told[losses]
+    found = 0
+    for l in losses
+        if l lt 0.000000000001
+            found = found + 1
+    n = len[losses]
+    ranked = sort[losses]
+    middle = (ranked[n / 2] + ranked[(n - 1) / 2]) / 2.0
+    return '`found` of `n` exact, median `short[middle]`'
+
 for name in ['quad_sin', 'nguyen1', 'nguyen5', 'nguyen7']
-    f = frame.load['`folder`/bench_`name`.csv']
+    f = frame.load['`folder`/data/`name`.csv']
     feats = ['x0']
     if 'x1' in f.columns
         feats = ['x0', 'x1']
-    xs = tensor[select[f, feats]]
-    ys = flatten[tensor[select[f, ['y']]]]
-    x = []
-    y = []
-    for i in range[len[f]]
-        x = push[x, xs[i]]
-        y = push[y, ys[i]]
-    for s in range[4]
+    x = tensor[select[f, feats]]
+    y = flatten[tensor[select[f, ['y']]]]
+    losses = []
+    for s in range[from_seed, to_seed]
         o = search.Options[['+', '-', '*', '/'], ['sin', 'cos', 'exp', 'log', 'square'], 40, 8, 33, 100, 14, 0.0, 3.17, 15, 0.982, 0.14, s]
-        t0 = now[]
         r = search.fit[x, y, o]
         n = len[r.equations]
-        log['crow `name` seed `s`: loss `fmt[r.equations.loss[n - 1], decimals = 6]` complexity `r.equations.complexity[n - 1]` in `fmt[now[] - t0, decimals = 1]` s: `r.equations.equation[n - 1]`']
+        losses = push[losses, r.equations.loss[n - 1]]
+        log['`name` seed `s`: `short[r.equations.loss[n - 1]]` at `r.equations.complexity[n - 1]` nodes, `r.equations.equation[n - 1]`']
+    pysr = flatten[tensor[select[theirs[theirs.formula eq name], ['loss']]]]
+    log['`name`: `told[tensor[losses]]`; PySR `told[pysr]`']

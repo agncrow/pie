@@ -28,6 +28,8 @@ docs/book/crow-site/
 !packages/nn/reference/expected/*.csv
 !packages/optimize/reference/expected/*.csv
 !packages/graph/reference/expected/*.csv
+!packages/symbolic/reference/data/*.csv
+!packages/symbolic/reference/expected/*.csv
 !**/.crow/baseline/
 !**/.crow/baseline/**
 !**/.crow/fixtures/*.json
