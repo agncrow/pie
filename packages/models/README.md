@@ -1,14 +1,14 @@
 # models
 
-Small models written in Crow, on `math` and pie's `nn`: least squares,
-ridge, the lasso and the elastic net, logistic and softmax regression,
-support vector machines (linear and with a radial kernel) and support
-vector regression, k nearest neighbours, Gaussian naive Bayes, k-means,
-DBSCAN, agglomerative clustering, a Gaussian mixture, principal
+Small models written in Crow, on `math` and pie's `nn` and `stats`: least
+squares, ridge, the lasso and the elastic net, logistic and softmax
+regression, support vector machines (linear and with a radial kernel) and
+support vector regression, k nearest neighbours, Gaussian naive Bayes,
+k-means, DBSCAN, agglomerative clustering, a Gaussian mixture, principal
 components, a decision tree, a random forest, gradient boosting, an
-isolation forest and a one-hidden-layer network — four of them trained
-by `grad` with no derivative written out — with the metrics that score
-them, cross-validation and a parameter search, and the split, scaling,
+isolation forest and a one-hidden-layer network — four of them trained by
+`grad` with no derivative written out — with the metrics that score them,
+cross-validation and a parameter search, and the split, scaling,
 polynomial features and encodings that prepare their data. Each one fits
 the same way every run, and answers the same in `crow run -i` and
 `crow run`.
@@ -166,7 +166,7 @@ crow run -i packages/models/example.co
 crow run packages/models/example.co
 ```
 
-In the Crow repository, `crow test --packages models` runs every file's
-tests and runs `example.co` in both modes, comparing the output: a test
+From pie's root, `crow test --packages models` runs every file's tests
+and runs `example.co` in both modes, comparing the output: a test
 block runs in the interpreter, so the example is what holds the models to
 the compiled program.
