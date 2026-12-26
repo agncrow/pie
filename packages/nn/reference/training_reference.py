@@ -8,7 +8,7 @@ held_data.co compares pie's answers with:
   expected/data_ints.csv   the positions a loader and samplers hand out
                            where the seed is negative, and those drawn by
                            the weights
-  expected/data_rows.csv   the items of tensors of one to five axes at a
+  expected/data_rows.csv   the items of tensors of one to six axes at a
                            batch's positions: from the end, repeated, none
 """
 import os
@@ -52,7 +52,7 @@ ints = [
 write('expected/data_ints.csv', 'case,values', ['%s,%s' % (name, text(v)) for name, v in ints])
 
 lines = []
-for shape in [(5,), (5, 1), (5, 3), (5, 2, 2), (5, 1, 2, 2), (5, 2, 1, 2, 2), (5, 0)]:
+for shape in [(5,), (5, 1), (5, 3), (5, 2, 2), (5, 1, 2, 2), (5, 2, 1, 2, 2), (5, 1, 2, 1, 2, 2), (5, 0)]:
     count = torch.Size(shape).numel()
     t = torch.arange(count, dtype=torch.float64).reshape(shape)
     for at in [[4, 1], [-1, 0], [2, 2, -5], [3], []]:

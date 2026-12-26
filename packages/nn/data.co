@@ -106,7 +106,7 @@ fn weighted_random_sampler[weights, num_samples, replacement = true, seed = -1]
 --- the generator handed to it (`generator=torch.Generator().manual_seed(seed)`),
 --- and without one (-1) it draws from the process's generator
 fn loader[count, batch_size = 1, shuffle = false, drop_last = false, seed = -1]
-    if batch_size lt 1
+    if not _counts[float[batch_size]]
         halt['batch_size should be a positive integer value, but got batch_size=`batch_size`']
     s = sequential_sampler[count]
     if shuffle
@@ -114,7 +114,7 @@ fn loader[count, batch_size = 1, shuffle = false, drop_last = false, seed = -1]
     g = rng.default_generator[]
     if seed ne -1
         g = rng.manual_seed[seed]
-    return Loader[s, batch_size, drop_last, shuffle, seed ne -1, g, rng.default_generator[]]
+    return Loader[s, int[batch_size], drop_last, shuffle, seed ne -1, g, rng.default_generator[]]
 
 --- sampled[loader, sampler]: the loader drawing its positions from the
 --- sampler (DataLoader's `sampler=`, which shuffle cannot be beside)
@@ -277,6 +277,10 @@ fn _split_sizes[count, lengths]
 fn _whole[x]
     return x eq floor[x]
 
+--- whether a batch can hold this many: whole, 1 or more
+fn _counts[x]
+    return x gte 1.0 and _whole[x]
+
 --- through[positions, batch]: the positions of a subset a batch of it
 --- holds (Subset's indices read at the batch's)
 fn through[positions, batch]
@@ -315,3 +319,10 @@ fn _place[i, n]
     if at lt 0 or at gte n
         halt['position `i` is out of range for `n` items']
     return at
+
+--- a batch size written as a float is that count (PyTorch takes ints
+--- alone); held here, apart from the tests that hand the loader ints
+test a_batch_size_may_be_written_as_a_float[]
+    length[loader[4, batch_size = 2.0]] eq 2
+    length[loader[5, batch_size = 2.0, drop_last = true]] eq 2
+    epoch[loader[4, batch_size = 2.0]].batches eq [[0, 1], [2, 3]]

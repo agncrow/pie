@@ -167,10 +167,13 @@ test rows_are_torchs_at_every_rank_from_the_end_and_none[]
     rows_apart[] eq []
 
 --- what torch refuses: a sampler of no positions (a shuffled loader over
---- no items), and a split's length that is no count
+--- no items), a batch of two and a half, and a split's length that is no
+--- count
 test what_torch_refuses_is_refused[]
     data._samples_refused[0] eq 'num_samples should be a positive integer value, but got num_samples=0'
     data._samples_refused[-3] eq 'num_samples should be a positive integer value, but got num_samples=-3'
     data._samples_refused[1] eq ''
+    (data._counts[2.5] or data._counts[0.0] or data._counts[-1.0] or data._counts[math.nan]) eq false
+    data._counts[1.0]
     data._whole[2.9] eq false
     data._whole[3.0]
