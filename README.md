@@ -69,7 +69,9 @@ f32's digits. A perceptron 1024 wide on a batch of 512 trains about ten
 times faster there; a small model trains faster on the CPU
 ([docs/pie-design.md](docs/pie-design.md), On the GPU).
 
-`./test.sh [crow]` runs every package's tests and examples in both modes.
+`./test.sh [crow]` runs every package's tests, which crow interprets, and
+in both modes, interpreted and compiled, each package's example, the
+programs of `tests/parity` and the book's.
 [docs/pie-design.md](docs/pie-design.md) says where the line with crow
 lies and why a model is one parameter vector.
 

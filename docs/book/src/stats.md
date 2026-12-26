@@ -126,4 +126,5 @@ mu 5, sigma 2
 ```
 
 The package's tests are its own (`packages/stats/main.co`):
-`crow test --packages stats` from pie's root runs them in both modes.
+`crow test --packages stats` from pie's root runs them, interpreted, and
+the package's example in both modes.

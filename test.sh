@@ -1,10 +1,12 @@
 #!/bin/bash
 # Pie's whole suite against a crow binary, from this repository's root:
-# each package's test blocks and its example in both modes, the parity
-# programs (interpreted against compiled) and the book's examples (each run
-# in both modes and held to the output the page shows). The RAG example over
-# vectors and retrieval is Raven's (github.com/agncrow/raven), as is what
-# calls a model.
+# each package's test blocks, which crow interprets, and its example in
+# both modes, the parity programs (interpreted against compiled) and the
+# book's examples (each run in both modes and held to the output the page
+# shows). What must hold compiled — a call's new form, a gradient — goes
+# in a parity program: no test block shows it. The RAG example over vectors
+# and retrieval is Raven's (github.com/agncrow/raven), as is what calls a
+# model.
 # Usage: ./test.sh [path to crow]   (the crow on the PATH by default)
 set -u
 CROW=${1:-crow}
