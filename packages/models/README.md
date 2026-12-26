@@ -84,7 +84,9 @@ holds a target (or a class) for each.
 - `svm` adds a hundredth of the weights' squares to the mean hinge loss.
   `kernel_svm` climbs the dual, the bias penalised with the rest: a `rate` of
   1 over the number of rows, or less, climbs at every step, and one much
-  larger can swing past the answer and never settle.
+  larger can swing past the answer and never settle. `svr` has no intercept,
+  so its answer falls to 0 far from every training row: take the targets' mean
+  away first where it is not about 0.
 - `bayes` fits one normal per feature per class, a variance floored so a
   constant feature still has a density, and classes by log prior plus log
   densities.
