@@ -1,0 +1,4 @@
+--- the losses held to PyTorch in both modes: every case of held_losses.co
+--- agrees, at the edges and over each reduction, compiled as interpreted
+use nn.held_losses
+log[held_losses.disagreements[]]

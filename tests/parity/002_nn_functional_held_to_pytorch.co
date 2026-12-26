@@ -1,6 +1,8 @@
 --- nn.functional held to PyTorch in both modes: every case of
 --- packages/nn/reference agrees (held.co's check, and held_functional.co's
---- at the edges), compiled as interpreted
+--- at the edges), compiled as interpreted; held_losses.co's are 011's, a
+--- program of its own: one copy of a function holds one rank, and the
+--- losses take a batch in one file and a single sample in the other
 use nn.held
 use nn.held_functional
 log[held.disagreements[]]

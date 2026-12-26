@@ -1,0 +1,106 @@
+--- every loss of a network's own answer, and its gradient with respect to
+--- the network's parameters, in both modes: what the network answers has
+--- axes a program knows only as it runs, and nothing here states them. The
+--- numbers are held to PyTorch by held_losses.co, of the same network
+use math
+use nn
+use nn.functional as F
+
+model = nn.sequential[[nn.linear[4, 3]]]
+eighths = for k in range[15]
+    float[(k * 7) % 11 - 5] / 4.0 + 0.125
+theta = tensor[eighths]
+x = [[0.5, -1.0, 2.0, 0.25], [1.5, 0.75, -0.5, 1.0]]
+other = [[1.0, 0.5, -0.5, 0.25], [0.0, -0.75, 1.5, 1.0]]
+shares = [[0.2, 0.7, 0.1], [0.5, 0.25, 0.25]]
+signs = [[1.0, -1.0, 1.0], [-1.0, -1.0, 1.0]]
+kinds = [2.0, 0.0]
+
+fn cross_entropy[theta, model, x, kinds]
+    out = nn.forward[model, theta, x]
+    return F.cross_entropy[out, kinds]
+log['cross_entropy', cross_entropy[theta, model, x, kinds], grad[cross_entropy][theta, model, x, kinds][0]]
+
+fn cross_entropy_smoothed[theta, model, x, kinds]
+    out = nn.forward[model, theta, x]
+    return F.cross_entropy[out, kinds, label_smoothing = 0.1]
+log['cross_entropy_smoothed', cross_entropy_smoothed[theta, model, x, kinds], grad[cross_entropy_smoothed][theta, model, x, kinds][0]]
+
+fn cross_entropy_of_shares[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.cross_entropy[out, shares]
+log['cross_entropy_of_shares', cross_entropy_of_shares[theta, model, x, shares], grad[cross_entropy_of_shares][theta, model, x, shares][0]]
+
+fn nll[theta, model, x, kinds]
+    out = nn.forward[model, theta, x]
+    return F.nll_loss[out, kinds]
+log['nll', nll[theta, model, x, kinds], grad[nll][theta, model, x, kinds][0]]
+
+fn bce_with_logits[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.binary_cross_entropy_with_logits[out, shares]
+log['bce_with_logits', bce_with_logits[theta, model, x, shares], grad[bce_with_logits][theta, model, x, shares][0]]
+
+fn bce[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.binary_cross_entropy[1.0 / (1.0 + exp[-out]), shares]
+log['bce', bce[theta, model, x, shares], grad[bce][theta, model, x, shares][0]]
+
+fn smooth_l1[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.smooth_l1_loss[out, shares]
+log['smooth_l1', smooth_l1[theta, model, x, shares], grad[smooth_l1][theta, model, x, shares][0]]
+
+fn huber[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.huber_loss[out, shares]
+log['huber', huber[theta, model, x, shares], grad[huber][theta, model, x, shares][0]]
+
+fn gaussian_nll[theta, model, x, other, shares]
+    out = nn.forward[model, theta, x]
+    again = nn.forward[model, theta, other]
+    return F.gaussian_nll_loss[out, shares, exp[again]]
+log['gaussian_nll', gaussian_nll[theta, model, x, other, shares], grad[gaussian_nll][theta, model, x, other, shares][0]]
+
+fn poisson_nll[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.poisson_nll_loss[out, shares, complete = true]
+log['poisson_nll', poisson_nll[theta, model, x, shares], grad[poisson_nll][theta, model, x, shares][0]]
+
+fn margin_ranking[theta, model, x, other, signs]
+    out = nn.forward[model, theta, x]
+    again = nn.forward[model, theta, other]
+    return F.margin_ranking_loss[out, again, signs]
+log['margin_ranking', margin_ranking[theta, model, x, other, signs], grad[margin_ranking][theta, model, x, other, signs][0]]
+
+fn hinge_embedding[theta, model, x, signs]
+    out = nn.forward[model, theta, x]
+    return F.hinge_embedding_loss[out, signs]
+log['hinge_embedding', hinge_embedding[theta, model, x, signs], grad[hinge_embedding][theta, model, x, signs][0]]
+
+fn cosine_embedding[theta, model, x, other]
+    out = nn.forward[model, theta, x]
+    again = nn.forward[model, theta, other]
+    return F.cosine_embedding_loss[out, again, tensor[[1.0, -1.0]]]
+log['cosine_embedding', cosine_embedding[theta, model, x, other], grad[cosine_embedding][theta, model, x, other][0]]
+
+fn triplet_margin[theta, model, x, other, shares]
+    out = nn.forward[model, theta, x]
+    again = nn.forward[model, theta, other]
+    return F.triplet_margin_loss[out, again, shares, margin = 4.0]
+log['triplet_margin', triplet_margin[theta, model, x, other, shares], grad[triplet_margin][theta, model, x, other, shares][0]]
+
+fn multi_margin[theta, model, x, kinds]
+    out = nn.forward[model, theta, x]
+    return F.multi_margin_loss[out, kinds]
+log['multi_margin', multi_margin[theta, model, x, kinds], grad[multi_margin][theta, model, x, kinds][0]]
+
+fn multilabel_soft_margin[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.multilabel_soft_margin_loss[out, shares]
+log['multilabel_soft_margin', multilabel_soft_margin[theta, model, x, shares], grad[multilabel_soft_margin][theta, model, x, shares][0]]
+
+fn kl_div[theta, model, x, shares]
+    out = nn.forward[model, theta, x]
+    return F.kl_div[out, shares, 'batchmean']
+log['kl_div', kl_div[theta, model, x, shares], grad[kl_div][theta, model, x, shares][0]]
