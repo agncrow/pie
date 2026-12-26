@@ -25,7 +25,12 @@
 --- never read as other numbers.
 ---
 ---     _saved = safetensors.save_file[nn.state[model, theta], 'model.safetensors']
----     theta = nn.from_state[model, safetensors.load_file['model.safetensors']]
+---     loaded = safetensors.load_file['model.safetensors']
+---     theta = nn.from_state[model, loaded]
+---     model = nn.with_buffers[model, loaded]
+---
+--- (the last line for a model with batch norms, whose running statistics
+--- are in the file too).
 use math as m
 use sys, bits
 use shapes

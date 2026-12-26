@@ -60,10 +60,11 @@ the gradient of every parameter at once (the model and the batch are
 records, constants of the run); an optimiser is arithmetic over vectors
 (Adam is element-wise, so the whole model is one update, exactly
 PyTorch's per tensor update); `nn.state[model, theta]` gives the
-parameters back by PyTorch's names (`0.weight`, `0.bias`, …), which is the
-state dict, and `nn.from_state[model, state]` lays a state dict's tensors
-into `theta` by those names. The one place this reads differently from
-PyTorch is the step:
+parameters by PyTorch's names (`0.weight`, `0.bias`, …) and each batch
+norm's running mean and variance (`1.running_mean`), which is the state
+dict; `nn.from_state[model, state]` lays its parameters into `theta` by
+those names, and `nn.with_buffers[model, state]` its statistics into the
+model. The one place this reads differently from PyTorch is the step:
 
 ```
 g = grad[loss][model, opt.theta, batch]   --- loss.backward()
@@ -147,11 +148,11 @@ number rounded as torch's `.to(dtype)` rounds a float64 (half precision at
 once, bfloat16 through single precision) — and pie loads F64, F32, F16,
 BF16, the whole numbers and BOOL, up to six axes. A file cut short, or
 one whose tensors overlap or leave a hole, is refused with the reason, as
-the library refuses it. `nn.state[model, theta]` and
-`nn.from_state[model, state]` are the state dict both ways, so a model
-PyTorch trained runs in pie on its own weights (`held_safetensors.co`: a
-model torch made and saved, run in pie, is within 1e-15 of torch's
-answer).
+the library refuses it. `nn.state[model, theta]` one way, and
+`nn.from_state[model, state]` with `nn.with_buffers[model, state]` the
+other, are the state dict, so a model PyTorch trained runs in pie on its
+own weights (`held_safetensors.co`: a model torch made and saved, run in
+pie, is within 1e-15 of torch's answer).
 
 ## Windows: convolutions, poolings, paddings, resamplings
 
@@ -172,8 +173,10 @@ is a gather and then a matrix product or a reduction:
 - a padding (constant, reflection, replication, circular) reads the
   position each output number copies;
 - `F.interpolate` reads, for 'nearest' and 'nearest-exact', the source
-  position PyTorch computes in single precision (`nn.single` rounds a
-  float64 to float32 as torch's float arithmetic does), and for 'linear',
+  position PyTorch computes, rounded to single precision before it is
+  floored (`nn.single` rounds a float64 to float32 as torch's float
+  arithmetic does; for a plane whose two output sizes add to no more than
+  128, PyTorch rounds the scale first), and for 'linear',
   'bilinear' and 'trilinear' weighs the two numbers about it along each
   axis, the corners nested as PyTorch nests them; 'area' is adaptive
   average pooling. 'bicubic' is not there yet.
