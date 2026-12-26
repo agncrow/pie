@@ -202,7 +202,7 @@ fn _grid[firsts, offsets]
 
 --- padding read as `none`, the position after the input's numbers
 fn _or_none[positions, none]
-    return where[positions lt 0.0, positions * 0.0 + float[none], positions]
+    return m.where[positions lt 0.0, positions * 0.0 + float[none], positions]
 
 --- columns[t, n, channels, plane, first, count]: the positions a
 --- convolution's matrix product reads (im2col), `[n·windows, count·taps]`:
@@ -223,7 +223,7 @@ fn columns[t, n, channels, plane, first, count]
     each_row = m.flatten[_grid[m.zeros[n], _upto[windows]]]
     tall = m.reshape[m.flatten[wide][_grid[each_row * float[count * taps], _upto[count * taps]]], n * windows, count * taps]
     item = m.flatten[_grid[_upto[n] * float[channels * plane], m.zeros[windows]]]
-    return _or_none[where[tall lt 0.0, tall, tall + _grid[item, m.tensor[lift]]], n * channels * plane]
+    return _or_none[m.where[tall lt 0.0, tall, tall + _grid[item, m.tensor[lift]]], n * channels * plane]
 
 --- pooled[t, planes, plane]: the positions a pooling reads,
 --- `[planes·windows, taps]`: row (q, o) for each plane q and window o, the
@@ -234,7 +234,7 @@ fn pooled[t, planes, plane]
     each_row = m.flatten[_grid[m.zeros[planes], _upto[windows]]]
     tall = m.reshape[m.flatten[t][_grid[each_row * float[taps], _upto[taps]]], planes * windows, taps]
     start = m.flatten[_grid[_upto[planes] * float[plane], m.zeros[windows]]]
-    return _or_none[where[tall lt 0.0, tall, tall + m.reshape[start, planes * windows, 1]], planes * plane]
+    return _or_none[m.where[tall lt 0.0, tall, tall + m.reshape[start, planes * windows, 1]], planes * plane]
 
 --- channels_first[n, windows, channels]: the positions that lay a matrix
 --- `[n·windows, channels]` (a row per item and window) as `[n, channels,
@@ -287,7 +287,7 @@ fn folded[t, plane, n, channels, a, b, gl, gk, none]
     rows = m.flatten[_grid[m.zeros[n * channels], _upto[plane]]]
     tall = m.reshape[m.tensor[slots][_grid[rows * float[most], _upto[most]]], n * channels * plane, most]
     start = m.flatten[_grid[m.flatten[_grid[_upto[n] * float[a], _upto[channels] * float[b]]], m.zeros[plane]]]
-    return _or_none[where[tall lt 0.0, tall, tall + m.reshape[start, n * channels * plane, 1]], none]
+    return _or_none[m.where[tall lt 0.0, tall, tall + m.reshape[start, n * channels * plane, 1]], none]
 
 --- padded[dims, pad, mode, what]: the positions F.pad reads, laid flat:
 --- pad names the numbers added before and after each axis from the last

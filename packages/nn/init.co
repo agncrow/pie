@@ -184,7 +184,7 @@ fn erfinv[y]
     slope = 2.0 / sqrt[m.pi]
     x = x - (m.erf[x] - y) ./ (m.exp[-(x .* x)] * slope)
     x = x - (m.erf[x] - y) ./ (m.exp[-(x .* x)] * slope)
-    return m.where[m.abs[y] - 1.0 eq 0.0, y * inf, x]
+    return m.where[m.abs[y] - 1.0 eq 0.0, y * m.inf, x]
 
 --- trunc_normal[g, shape, mu, sigma, a, b]: normal of mean mu and
 --- standard deviation sigma, held to [a, b] — PyTorch's method: uniform

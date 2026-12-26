@@ -50,11 +50,11 @@ fn _no_draw[kind, n, a, b]
     if n lt 0
         return 'Trying to create tensor with negative dimension `n`: [`n`]'
     if kind eq 'uniform'
-        if not (abs[a] lt inf and abs[b] lt inf)
+        if not (abs[a] lt m.inf and abs[b] lt m.inf)
             return 'uniform_ draws between two numbers, but found from=`a` and to=`b`'
         if a gt b
             return 'uniform_ expects to return a [from, to) range, but found from=`a` > to=`b`'
-        if not (b - a lt inf)
+        if not (b - a lt m.inf)
             return 'uniform_ expects to-from to be a number, but found to=`b` and from=`a`'
     if kind eq 'normal' and not (b gte 0.0)
         return 'normal expects std >= 0.0, but found std `b`'
@@ -277,7 +277,7 @@ fn _no_classes[dims, w, n, replacement]
         return 'cannot sample from an empty probability distribution'
     if not replacement and n gt len[w]
         return 'cannot sample n_sample > prob_dist.size(-1) samples without replacement'
-    if not (m.min[w] gte 0.0 and m.max[w] lt inf)
+    if not (m.min[w] gte 0.0 and m.max[w] lt m.inf)
         return 'invalid multinomial distribution: a weight is a number of 0 or more, and one here is below 0, infinite or NaN'
     if m.sum[w] eq 0.0
         return 'invalid multinomial distribution (sum of probabilities <= 0)'

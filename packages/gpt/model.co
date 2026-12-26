@@ -356,7 +356,7 @@ fn _top_k[z, k]
     kept = []
     for x in z
         if x lt kth
-            kept = push[kept, -inf]
+            kept = push[kept, -m.inf]
         else
             kept = push[kept, x]
     return m.tensor[kept]
@@ -394,7 +394,7 @@ test the_parameters_have_nanogpts_names_and_shapes[]
     x = m.tensor[[[1, 2, 3, 4]]]
     y = m.tensor[[[2, 3, 4, 5]]]
     logits[net, theta, x].shape eq [1, 4, 59]
-    abs[loss[net, theta, x, y] - ln[59.0]] lt 0.2
+    abs[loss[net, theta, x, y] - m.ln[59.0]] lt 0.2
     with_bias = gpt[config[block_size = 8, vocab_size = 11, n_layer = 1, n_head = 4, n_embd = 8]]
     len[nn.named[with_bias.layers]] eq 16
 
