@@ -1,8 +1,8 @@
 --- The package held against networkx: a folder of graphs networkx
---- measured (written by graph_bench.py beside the README) — for each, the
---- largest difference between networkx's numbers and this package's, and
---- whether the walks and orders are the same. Run it in both modes; the
---- two print the same.
+--- measured (reference/expected, written by reference/reference.py) — for
+--- each, the largest difference between networkx's numbers and this
+--- package's, and whether the walks, paths and orders are the same. Run it
+--- in both modes; the two print the same.
 use math, frame
 use graph, paths, rank
 
@@ -41,6 +41,17 @@ fn apart[m, names, col]
             worst = d
     return worst
 
+--- whether the shortest paths a search found are the column's, the names
+--- joined by '-' and 'none' for a node it did not reach
+fn same_paths[r, names, col]
+    for i in range[len[names]]
+        way = join[paths.path[r, names[i]], '-']
+        if way eq ''
+            way = 'none'
+        if way ne str[col[i]]
+            return false
+    return true
+
 --- a scalar of the reference, as text (a cell read from a file is a
 --- number where it looks like one)
 fn value_named[f, name]
@@ -76,6 +87,7 @@ for s in [1, 2]
     r = paths.dijkstra[g, '0']
     dist = for n in names
         r.distance[r.index[n]]
+    paths_ok = same_paths[r, names, table.path]
     dij = 0.0
     want = flatten[tensor[select[table, ['dist']]]]
     for i in range[len[names]]
@@ -101,16 +113,20 @@ for s in [1, 2]
     mst_ok = fmt[t.weight, decimals = 3] eq value_named[scalars, 'mst'] and str[len[t.edges]] eq value_named[scalars, 'mst_edges']
     parts_ok = str[len[graph.components[g]]] eq value_named[scalars, 'components']
     log['graph `s`: pagerank within `fmt[pr, decimals = 15]`, clustering within `fmt[clu, decimals = 15]`, betweenness within `fmt[bet, decimals = 15]`, closeness within `fmt[clo, decimals = 15]`, dijkstra within `fmt[dij, decimals = 15]`']
-    log['graph `s`: hops `hops_ok`, components `comp_ok` (`parts_ok`), bfs `bfs_ok`, dfs `dfs_ok`, spanning tree `mst_ok`']
+    log['graph `s`: hops `hops_ok`, shortest paths `paths_ok`, components `comp_ok` (`parts_ok`), bfs `bfs_ok`, dfs `dfs_ok`, spanning tree `mst_ok`']
 
-    --- the directed graph: pagerank, degrees, strongly connected pieces,
-    --- betweenness and closeness along the arcs
+    --- the directed graph: pagerank, clustering, degrees, strongly
+    --- connected pieces, betweenness and closeness along the arcs
     df = frame.load['`folder`/dedges_`s`.csv']
     dn = frame.load['`folder`/dnodes_`s`.csv']
     dnames = names_of[dn]
     dg = with_all_nodes[graph_of[df, true], dnames]
     ds = frame.load['`folder`/dscalars_`s`.csv']
     dpr = apart[rank.pagerank[dg], dnames, flatten[tensor[select[dn, ['pagerank']]]]]
+    dcl = map[]
+    for n in dnames
+        dcl = set[dcl, n, rank.clustering[dg, n]]
+    dclu = apart[dcl, dnames, flatten[tensor[select[dn, ['clustering']]]]]
     dbet = apart[rank.betweenness[dg], dnames, flatten[tensor[select[dn, ['betweenness']]]]]
     dclo = apart[rank.closeness[dg], dnames, flatten[tensor[select[dn, ['closeness']]]]]
     indeg = for n in dnames
@@ -141,6 +157,7 @@ for s in [1, 2]
     dr = paths.dijkstra[dg, '0']
     ddist = for n in dnames
         dr.distance[dr.index[n]]
+    dpaths_ok = same_paths[dr, dnames, dn.path]
     ddij = 0.0
     dwant = flatten[tensor[select[dn, ['dist']]]]
     for i in range[len[dnames]]
@@ -149,8 +166,8 @@ for s in [1, 2]
             ddij = d
     dbfs_ok = join[graph.bfs[dg, '0'], '-'] eq value_named[ds, 'bfs']
     ddfs_ok = join[graph.dfs[dg, '0'], '-'] eq value_named[ds, 'dfs']
-    log['directed `s`: pagerank within `fmt[dpr, decimals = 15]`, betweenness within `fmt[dbet, decimals = 15]`, closeness within `fmt[dclo, decimals = 15]`, dijkstra within `fmt[ddij, decimals = 15]`']
-    log['directed `s`: degrees `deg_ok`, strongly connected `scc_ok`, hops `dhops_ok`, bfs `dbfs_ok`, dfs `ddfs_ok`']
+    log['directed `s`: pagerank within `fmt[dpr, decimals = 15]`, clustering within `fmt[dclu, decimals = 15]`, betweenness within `fmt[dbet, decimals = 15]`, closeness within `fmt[dclo, decimals = 15]`, dijkstra within `fmt[ddij, decimals = 15]`']
+    log['directed `s`: degrees `deg_ok`, strongly connected `scc_ok`, hops `dhops_ok`, shortest paths `dpaths_ok`, bfs `dbfs_ok`, dfs `ddfs_ok`']
 
     --- the acyclic graph: its lexicographic topological order and its
     --- longest path

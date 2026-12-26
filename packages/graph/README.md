@@ -59,29 +59,38 @@ log[paths.path[r, 'c']]      --- ['a', 'b', 'c']
 
 ## Against networkx
 
-`compare.co` takes a folder of graphs networkx measured — two undirected
-graphs of 40 nodes (90 edges, and 44 edges in four pieces), two directed
-graphs of 30 nodes and 70 arcs, two acyclic graphs of 25 nodes and 60
-arcs, random weights — and prints, for each, the largest difference
-between networkx's numbers and this package's, and whether the walks and
-orders are the same (2026-10-05, networkx 3.7):
+`compare.co` takes a folder of graphs networkx measured —
+`reference/expected`, written by `reference/reference.py` with networkx
+3.6.1: two undirected graphs of 40 nodes (90 edges in one piece, and 44
+in five), two directed graphs of 30 nodes and 70 arcs, two acyclic
+graphs of 60 arcs among 25 nodes. The first of each has random weights;
+the second gives four of its edges again with another weight, joins two
+nodes to themselves (not the acyclic one) and has weights of a few
+sizes, so paths tie. It prints, for each, the largest difference between
+networkx's numbers and this package's, and whether the walks, paths and
+orders are the same (2026-12-26):
 
 | Measure | Difference |
 |---|---|
-| pagerank (weighted, undirected and directed) | 0 |
-| clustering, betweenness, closeness (undirected and directed) | 0 |
+| pagerank (weighted, undirected and directed) | 0 to fifteen decimals |
+| clustering, betweenness, closeness (undirected and directed) | 0 to fifteen decimals |
 | hops and Dijkstra's distances from a node | 0 |
-| breadth-first and depth-first orders, components and their count, strongly connected pieces, in- and out-degrees | the same |
+| shortest paths, breadth-first and depth-first orders, components and their count, strongly connected pieces, in- and out-degrees | the same |
 | the spanning tree's weight and size | the same |
 | the lexicographic topological order and the longest path of an acyclic graph | the same |
 
+Over 2500 random graphs of up to 16 nodes — loops, edges given again,
+weights of 0 and nodes apart among them — pagerank was within 7e-16 of
+networkx's and betweenness within 2e-16; the rest, each path and each
+edge of a spanning tree included, was its own.
+
 The orders agree because a node's arcs are kept in the order its edges
-were added, as networkx's adjacency is; pagerank agrees to the last digit
-because the iteration is networkx's own, dangling nodes and all.
-`crow run -i packages/graph/compare.co <folder>` and `crow run` print the
-same lines. The folder is written by a script beside the PySR one
-(`graph_bench.py`: `networkx` in a Python environment), kept out of the
-repository with the data.
+were added, as networkx's adjacency is, and because the next node of a
+shortest path is the nearest and of those as near the first reached, as
+in networkx's heap. pagerank's iteration is networkx's own, dangling
+nodes and all.
+`crow run -i packages/graph/compare.co packages/graph/reference/expected`
+and `crow run` print the same lines.
 
 ## Tests
 
