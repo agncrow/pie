@@ -59,8 +59,9 @@ holds a target (or a class) for each.
 - `regression` solves the centred inputs by least squares (`lstsq`), so the
   intercept is exact and `r2` says how much of `y`'s variance the fit explains
   (1 for a target that does not vary, NaN of one sample). Where the features
-  do not settle the coefficients, the smallest that fit are taken. `linreg`
-  in pie's `stats` is the one-input case.
+  do not settle the coefficients, the smallest that fit are taken, and each
+  is taken at its own scale: a day's return keeps its coefficient beside a
+  value in dollars. `linreg` in pie's `stats` is the one-input case.
 - `logistic` descends the mean binary cross-entropy, with the weights held
   as a column so that `x * w` is the matrix product.
 - `kmeans` takes the first `k` samples as its first centres and stops early

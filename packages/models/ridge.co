@@ -26,28 +26,50 @@ fn column_means[x]
             mean[vals]
     return tensor[means]
 
---- whether the system has one answer, asked with every feature at one
---- scale, so that a large feature does not hide a small one
-fn settled[gram]
-    k = gram.shape[0]
-    powers = diag[gram]
-    size = for j in range[k]
-        if powers[j] gt 0.0
-            sqrt[powers[j]]
-        else
-            1.0
-    across = reshape[tensor[size], 1, k]
-    return rank[gram ./ (transpose[across] * across)] eq k
-
---- the coefficients through the singular values of the centred features,
---- a direction the rows do not vary along left out: the smallest that fit
+--- the coefficients from the centred features and target (a column) where
+--- the penalty is none, or lost beside the features: the smallest that
+--- fit, each feature at its own scale, so that a large one (a value in
+--- dollars) hides no small one (a day's return). The features are taken
+--- from the largest, each leaving of the others what it does not say of
+--- them itself, and one left with no more than its own rounding says
+--- nothing new. `ways` holds what each brought and `r` how much of every
+--- feature goes along it; the coefficients are a mixture of `r`'s rows, as
+--- the smallest always are, found with each row at one scale
 fn smallest[centred, yc, penalty]
-    parts = svd[centred]
-    s = parts[1]
-    least = s[0] * float[max[centred.shape[0], centred.shape[1]]] * 0.0000000000000002220446049250313
-    share = where[s gt least, s ./ (s .* s + penalty), 0.0 * s]
-    along = share .* flatten[transpose[parts[0]] * yc]
-    return flatten[transpose[parts[2]] * reshape[along, len[s], 1]]
+    n = centred.shape[0]
+    k = centred.shape[1]
+    left = transpose[centred]
+    size = sqrt[sum[left .* left, 1]]
+    if not (max[size] lt inf)
+        return full[k, nan]
+    lost = size * float[max[n, k]] * 0.0000000000000002220446049250313
+    ways = []
+    shares = []
+    while max[size] gt 0.0
+        j = argmax[size]
+        way = reshape[left[j] / size[j], n, 1]
+        --- (taken from the ways before it once more, as one that is nearly
+        --- their sum has their rounding in it)
+        if len[ways] gt 0
+            q = stack[ways]
+            way = way - transpose[q] * (q * way)
+            way = way / norm[flatten[way]]
+        along = where[size gt 0.0, flatten[left * way], zeros[k]]
+        left = left - reshape[along, k, 1] .* transpose[way]
+        ways = push[ways, flatten[way]]
+        shares = push[shares, along]
+        still = where[size gt 0.0, sqrt[sum[left .* left, 1]], zeros[k]]
+        size = where[still - lost gt 0.0, still, zeros[k]]
+        size[j] = 0.0
+    m = len[ways]
+    if m eq 0
+        return zeros[k]
+    r = stack[shares]
+    d = reshape[sqrt[sum[r .* r, 1] + penalty], m, 1]
+    w = r ./ d
+    own = reshape[1.0 - sum[w .* w, 1], m, 1]
+    u = solve[w * transpose[w] + eye[m] .* own, (stack[ways] * yc) ./ d]
+    return flatten[transpose[w] * u]
 
 fn fit[x, y, penalty]
     if not (penalty gte 0.0)
@@ -60,13 +82,11 @@ fn fit[x, y, penalty]
     k = centred.shape[1]
     yc = reshape[tensor[y] - y_mean, len[y], 1]
     gram = transpose[centred] * centred
-    light = penalty lte 0.0000000001 * max[diag[gram]]
-    gram = gram + eye[k] * penalty
     coef = zeros[k]
-    if light and not settled[gram]
-        coef = smallest[centred, yc, penalty]
+    if penalty gt 0.0000000001 * max[diag[gram]]
+        coef = flatten[solve[gram + eye[k] * penalty, transpose[centred] * yc]]
     else
-        coef = flatten[solve[gram, transpose[centred] * yc]]
+        coef = smallest[centred, yc, penalty]
     intercept = y_mean - dot[coef, means]
     return Ridge[coef, intercept]
 
@@ -130,7 +150,14 @@ test no_penalty_is_least_squares[]
         [a[i] * 100000000.0, a[i] * 200000000.0, c[i]]
     third = fit[large, y, 1.0]
     assert[abs[third.coef[2] - 0.8475073313782991] lt 0.000001]
+    for big in [1000000000000.0, 100000000000000.0]
+        dollars = for i in range[5]
+            [a[i] * big, a[i] * 2.0 * big, c[i] * 0.01]
+        held = fit[dollars, y, 0.001]
+        assert[abs[held.coef[2] - 25.91928251121076] lt 0.0000000001]
+        assert[abs[held.coef[0] * big - 0.16968609865470852] lt 0.000000000001]
+        assert[abs[held.coef[1] * big - 0.33937219730941704] lt 0.000000000001]
     --- and a penalty without end leaves nothing
-    held = fit[[[1.0], [2.0], [4.0]], [1.0, 2.0, 6.0], inf]
-    assert[held.coef eq [0.0] and held.intercept eq 3.0]
+    none = fit[[[1.0], [2.0], [4.0]], [1.0, 2.0, 6.0], inf]
+    assert[none.coef eq [0.0] and none.intercept eq 3.0]
     assert[not fit[twins, y, nan].ok]

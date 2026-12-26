@@ -5,7 +5,7 @@
 --- the features do not settle the coefficients (more of them than rows, or
 --- one the sum of others) the smallest that fit are taken. (`linreg` in
 --- pie's `stats` is the one-input case.)
-use math
+use math, ridge
 
 struct Linear [coef, intercept, r2]
 
@@ -32,7 +32,7 @@ fn fit[x, y]
         r - means
     centred = stack[rows]
     y_mean = mean[y]
-    coef = lstsq[centred, y - y_mean]
+    coef = ridge.smallest[centred, reshape[y - y_mean, len[y], 1], 0.0]
     intercept = y_mean - dot[coef, means]
     fitted = predict_rows[coef, intercept, x]
     residual = sum[(y - fitted) .* (y - fitted)]
@@ -89,3 +89,27 @@ test a_flat_feature_says_nothing[]
         m = fit[[[v], [v], [v]], [1.0, 2.0, 4.0]]
         assert[m.coef eq [0.0] and m.r2 eq 0.0]
         assert[abs[predict[m, [[1.0]]][0] - 2.3333333333333335] lt 0.000000000001]
+
+--- a value in dollars beside a day's return: exact arithmetic's
+--- coefficients, and scikit-learn 1.4.2's (1.9.1's `LinearRegression`
+--- drops the return, as `lstsq` had here: a coefficient of 0, and an r2 of
+--- 0.72). The value twice over takes the smallest that fit
+test a_large_feature_hides_no_small_one[]
+    a = [0.0, 1.0, 2.0, 4.0, 5.0]
+    c = [1.0, 0.0, 2.0, 1.0, 3.0]
+    y = [1.0, 2.0, 4.0, 3.0, 7.0]
+    big = 100000000000000.0
+    rows = for i in range[5]
+        [a[i] * big, c[i] * 0.01]
+    m = fit[rows, y]
+    assert[abs[m.coef[0] * big - 0.5333333333333333] lt 0.000000000001]
+    assert[abs[m.coef[1] - 113.33333333333333] lt 0.0000000001]
+    assert[abs[m.r2 - 0.89937106918239] lt 0.000000000001]
+    twice = for i in range[5]
+        [a[i] * big, a[i] * 2.0 * big, c[i] * 0.01]
+    t = fit[twice, y]
+    assert[abs[t.coef[0] * big - 0.10666666666666667] lt 0.000000000001]
+    assert[abs[t.coef[1] * big - 0.21333333333333335] lt 0.000000000001]
+    assert[abs[t.coef[2] - 113.33333333333333] lt 0.0000000001]
+    gone = fit[[[1.0, 2.0], [2.0, nan], [4.0, 1.0]], [1.0, 2.0, 4.0]]
+    assert[gone.coef[0] ne gone.coef[0] and gone.r2 ne gone.r2]
