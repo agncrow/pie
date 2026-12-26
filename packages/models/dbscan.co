@@ -3,45 +3,53 @@
 --- neighbours join its cluster, and a core neighbour's neighbours too,
 --- until the cluster is surrounded by sparse points. A point in no
 --- cluster is noise, labelled −1. The number of clusters is what the
---- data has, not a parameter. `x` holds a row of features per sample.
+--- data has, not a parameter: they are numbered by the first core point
+--- of each, and a point on the edge of two is the first's. `x` holds a
+--- row of features per sample.
 use math
 
 struct Dbscan [labels, clusters]
 
-fn distance[a, b]
-    return norm[tensor[a] - tensor[b]]
-
---- the indices within `eps` of sample i, itself among them
-fn neighbours[x, i, eps]
-    out = []
-    for j in range[len[x]]
-        if distance[x[i], x[j]] lte eps
-            out = push[out, j]
-    return out
+--- the samples within `eps` of sample i, itself among them (`every`: the
+--- samples' numbers)
+fn neighbours[t, every, i, eps]
+    d = t - t[i]
+    return every[sqrt[sum[d .* d, 1]] lte eps]
 
 fn fit[x, eps, min_points]
+    if not (eps gte 0.0)
+        return error['dbscan: eps is a distance, 0 or more, got `eps`', 'dbscan']
+    if min_points lt 1
+        return error['dbscan: min_points is 1 or more, got `min_points`', 'dbscan']
     n = len[x]
+    --- (−2: not looked at yet)
     labels = for i in range[n]
         0 - 2
+    if n eq 0
+        return Dbscan[labels, 0]
+    points = for r in x
+        tensor[r]
+    t = stack[points]
+    if not (max[abs[t]] lt inf)
+        return error['dbscan: a feature is a finite number', 'dbscan']
+    every = for i in range[n]
+        i
     cluster = 0
     for i in range[n]
         if labels[i] eq 0 - 2
-            near = neighbours[x, i, eps]
-            if len[near] lt min_points
-                labels[i] = 0 - 1
-            else
-                labels[i] = cluster
-                queue = near
-                while len[queue] gt 0
-                    j = queue[len[queue] - 1]
-                    queue = pop[queue]
-                    if labels[j] eq 0 - 1
-                        labels[j] = cluster
-                    if labels[j] eq 0 - 2
-                        labels[j] = cluster
-                        more = neighbours[x, j, eps]
-                        if len[more] gte min_points
-                            queue = concat[queue, more]
+            labels[i] = 0 - 1
+            queue = [i]
+            while len[queue] gt 0
+                j = queue[len[queue] - 1]
+                queue = pop[queue]
+                near = neighbours[t, every, j, eps]
+                if len[near] gte min_points
+                    for m in near
+                        if labels[m] eq 0 - 2
+                            queue = push[queue, m]
+                        if labels[m] lt 0
+                            labels[m] = cluster
+            if labels[i] eq cluster
                 cluster = cluster + 1
     return Dbscan[labels, cluster]
 
@@ -53,3 +61,19 @@ test finds_the_dense_groups[]
     assert[d.clusters eq 2]
     lone = fit[x, 0.5, 4]
     assert[lone.clusters eq 0]
+
+--- a sample on the edge of two clusters (the first, 0.7 from a core
+--- sample of each) is the first's, a sample met four times is four
+--- neighbours, and the clusters are numbered by their first core samples:
+--- scikit-learn 1.9.1's `DBSCAN`
+test gives_an_edge_to_the_first[]
+    x = [[1.0], [1.7], [1.8], [1.9], [2.0], [0.0], [0.1], [0.2], [0.3], [5.0], [5.0], [5.0], [5.0], [8.0]]
+    d = fit[x, 0.75, 4]
+    assert[d.labels eq [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, -1]]
+    assert[d.clusters eq 3]
+    assert[fit[x, 0.0, 4].labels eq [-1, -1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, -1]]
+    --- a distance below 0, or none, had called every sample noise, and
+    --- `min_points` of 0 every sample a cluster
+    assert[not fit[x, -0.75, 4].ok and not fit[x, nan, 4].ok]
+    assert[not fit[x, 0.75, 0].ok]
+    assert[not fit[[[1.0], [inf]], 0.75, 1].ok]
