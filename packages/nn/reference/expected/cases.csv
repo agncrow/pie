@@ -81,6 +81,9 @@ pairwise_distance,tensor,b,b2,none,none,2,1e-12
 pairwise_distance_p1,tensor,b,b2,none,none,2,1e-12
 mse_each,tensor,b,b2,none,none,2,1e-12
 bce_each,tensor,p,soft,none,none,2,1e-12
+smooth_l1_each,tensor,b,b2,none,none,2,1e-12
+huber_each,tensor,b,b2,none,none,2,1e-12
+bce_logits_each,tensor,b,soft,none,none,2,1e-12
 nll_each,tensor,b,none,none,none,1,1e-12
 ce_each,tensor,b,none,none,none,1,1e-12
 ce_prob_each,tensor,b,b2,none,none,2,1e-12

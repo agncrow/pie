@@ -189,6 +189,12 @@ fn applied[name, k, x, y, z, u]
         return math.flatten[F.mse_loss_each[x, y]]
     if name eq 'bce_each'
         return math.flatten[F.binary_cross_entropy_each[x, y]]
+    if name eq 'smooth_l1_each'
+        return math.flatten[F.smooth_l1_loss_each[x, y, beta = 0.5]]
+    if name eq 'huber_each'
+        return math.flatten[F.huber_loss_each[x, y, delta = 0.5]]
+    if name eq 'bce_logits_each'
+        return math.flatten[F.binary_cross_entropy_with_logits_each[x, y, k.w5, k.w5 * 2.0]]
     if name eq 'nll_each'
         return math.flatten[F.nll_loss_each[x, k.ign, k.w5]]
     if name eq 'ce_each'

@@ -223,6 +223,9 @@ case('pairwise_distance_p1', lambda x, y: F.pairwise_distance(x, y, 1.0), ['b', 
 # the losses, each term
 case('mse_each', lambda x, y: F.mse_loss(x, y, reduction='none'), ['b', 'b2'])
 case('bce_each', lambda x, y: F.binary_cross_entropy(x, y, reduction='none'), ['p', 'soft'])
+case('smooth_l1_each', lambda x, y: F.smooth_l1_loss(x, y, reduction='none', beta=0.5), ['b', 'b2'])
+case('huber_each', lambda x, y: F.huber_loss(x, y, reduction='none', delta=0.5), ['b', 'b2'])
+case('bce_logits_each', lambda x, y: F.binary_cross_entropy_with_logits(x, y, w5, reduction='none', pos_weight=w5 * 2.0), ['b', 'soft'])
 case('nll_each', lambda x: F.nll_loss(x, ign, w5, reduction='none'), ['b'])
 case('ce_each', lambda x: F.cross_entropy(x, ign, w5, reduction='none', label_smoothing=0.1), ['b'])
 case('ce_prob_each', lambda x, y: F.cross_entropy(x, F.softmax(y, 1), w5, reduction='none', label_smoothing=0.2), ['b', 'b2'])
