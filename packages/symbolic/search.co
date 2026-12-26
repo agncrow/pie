@@ -73,23 +73,16 @@ fn member_of[t, d, o, birth]
     c = expr.size[t]
     return Member[t, l, cost_of[l, c, d, o], c, birth]
 
---- a list with its item at `i` replaced: one helper per kind of list,
---- since a function's parameter has one type
-fn put_member[items, i, item]
-    return concat[slice[items, 0, i], concat[[item], slice[items, i + 1, len[items]]]]
-
-fn put_flag[items, i, item]
-    return concat[slice[items, 0, i], concat[[item], slice[items, i + 1, len[items]]]]
-
-fn put_group[items, i, item]
-    return concat[slice[items, 0, i], concat[[item], slice[items, i + 1, len[items]]]]
-
 --- the index of the oldest member (the first on a tie)
 fn oldest[population]
     best = 0
-    for i in range[1, len[population]]
-        if population[i].birth lt population[best].birth
+    least = population[0].birth
+    i = 0
+    for m in population
+        if m.birth lt least
             best = i
+            least = m.birth
+        i = i + 1
     return best
 
 --- a tournament: `tournament_n` members drawn, and the best wins with
@@ -99,27 +92,34 @@ fn tournament[population, o]
     n = o.tournament_n
     if n gt len[population]
         n = len[population]
+    --- (a member is drawn once: one drawn leaves its place to the next)
+    left = for i in range[len[population]]
+        i
     drawn = []
     for i in range[n]
-        drawn = push[drawn, rand[len[population]]]
+        j = i + rand[len[left] - i]
+        drawn = push[drawn, left[j]]
+        left[j] = left[i]
     place = 0
     while place lt n - 1 and rand[] gt o.tournament_p
         place = place + 1
     taken = []
     for i in range[n]
         taken = push[taken, false]
+    costs = for m in population
+        m.cost
     winner = drawn[0]
     for turn in range[place + 1]
         best = -1
         best_cost = inf
         for i in range[n]
-            c = population[drawn[i]].cost
+            c = costs[drawn[i]]
             if not taken[i] and c eq c and (best lt 0 or c lt best_cost)
                 best = i
                 best_cost = c
         if best lt 0
             return winner
-        taken = put_flag[taken, best, true]
+        taken[best] = true
         winner = drawn[best]
     return winner
 
@@ -205,17 +205,16 @@ struct Evolved [population, clock]
 fn evolve[population, d, o, nfeatures, temperature, clock]
     steps = int[ceil[float[len[population]] / float[o.tournament_n]]]
     for s in range[steps]
-        if rand[] lt 0.2 and len[population] gt 1
+        if rand[] lt 0.2
             i = tournament[population, o]
             j = tournament[population, o]
-            if i ne j
-                kids = expr.crossover[population[i].tree, population[j].tree]
-                for kid in [kids.first, kids.second]
-                    if expr.size[kid] lte o.maxsize
-                        m = member_of[kid, d, o, clock]
-                        clock = clock + 1
-                        if m.loss eq m.loss
-                            population = put_member[population, oldest[population], m]
+            kids = expr.crossover[population[i].tree, population[j].tree]
+            for kid in [kids.first, kids.second]
+                if expr.size[kid] lte o.maxsize
+                    m = member_of[kid, d, o, clock]
+                    clock = clock + 1
+                    if m.loss eq m.loss
+                        population[oldest[population]] = m
         else
             i = tournament[population, o]
             parent = population[i]
@@ -231,7 +230,7 @@ fn evolve[population, d, o, nfeatures, temperature, clock]
                     if accept
                         kept = m
             clock = clock + 1
-            population = put_member[population, oldest[population], kept]
+            population[oldest[population]] = kept
     return Evolved[population, clock]
 
 --- the loss of the tree with other constants
@@ -347,8 +346,8 @@ fn update_hall[hall, population, o]
         s = m.complexity
         if s gte 1 and s lte o.maxsize and m.loss eq m.loss
             if not present[s] or m.loss lt members[s].loss
-                members = put_member[members, s, m]
-                present = put_flag[present, s, true]
+                members[s] = m
+                present[s] = true
     return Hall[members, present]
 
 --- each member replaced, with probability 0.0614, by a member of the
@@ -490,10 +489,11 @@ fn fit[x, y, o]
                 ev = evolve[population, d, o, nfeatures, temperature, clock]
                 population = ev.population
                 clock = ev.clock
+                hall = update_hall[hall, population, o]
             population = optimize_and_simplify[population, d, o]
             hall = update_hall[hall, population, o]
             population = migrate[population, hall, o, clock]
-            pops = put_group[pops, p, population]
+            pops[p] = population
     front = pareto[hall, o]
     trees = []
     for m in front
@@ -553,6 +553,53 @@ test the_search_finds_a_known_formula[]
     q = predict[f, [[1.0, 2.0, 3.0]]]
     assert[not q.ok]
     assert[q.kind eq 'symbolic']
+
+--- a search with no unary operator, PySR's own default, runs, and its
+--- equations have none
+test searches_with_binary_operators_alone[]
+    k = _samples[]
+    o = Options[['+', '-', '*'], [], 3, 2, 20, 20, 12, 0.0, 3.17, 10, 0.982, 0.14, 1]
+    f = fit[k.cols, k.y, o]
+    assert[len[f.equations] gt 0]
+    for t in f.trees
+        c = expr.counts[t]
+        assert[c.operators eq c.binaries]
+
+--- the front holds the best of every member that lived: the search's own
+--- draws made again, and the lowest loss seen at each complexity after
+--- each cycle
+test keeps_the_best_that_lived[]
+    k = _samples[]
+    o = Options[['+', '-', '*'], ['sin', 'square'], 1, 1, 25, 40, 12, 0.0, 3.17, 10, 0.982, 0.14, 14]
+    f = fit[k.cols, k.y, o]
+    seed[o.seed]
+    d = data_of[k.cols, k.y]
+    population = []
+    for i in range[25]
+        population = push[population, member_of[expr.random_tree[3, o.binary, o.unary, 2], d, o, i]]
+    clock = 25
+    lowest = for c in range[13]
+        inf
+    for c in range[40]
+        ev = evolve[population, d, o, 2, 1.0 - float[c] / 39.0, clock]
+        population = ev.population
+        clock = ev.clock
+        for m in population
+            if m.loss lt lowest[m.complexity]
+                lowest[m.complexity] = m.loss
+    for i in range[len[f.trees]]
+        c = expr.size[f.trees[i]]
+        assert[f.equations.loss[i] lte lowest[c], 'at `c` nodes the front has `f.equations.loss[i]`, and `lowest[c]` lived']
+
+--- a member is drawn once in a tournament, as PySR 2.6.2 draws: where all
+--- are drawn and the best always wins, the best is chosen every time
+test draws_a_member_once[]
+    seed[1]
+    o = Options[['+'], ['sin'], 1, 1, 20, 1, 5, 0.0, 3.17, 20, 1.0, 0.14, 1]
+    members = for i in range[20]
+        Member[expr.constant[1.0], float[abs[i - 13]], float[abs[i - 13]], 1, i]
+    for r in range[60]
+        assert[tournament[members, o] eq 13]
 
 --- constants are fitted whatever the size of the features: a line is found
 --- to the last digits, as PySR 2.6.2's optimize_constants finds it from
