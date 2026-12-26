@@ -10,11 +10,9 @@ use math
 --- a root found: where, the iterations and the calls
 struct Root [x, iterations, calls]
 
---- the tolerances scipy's interval methods stop at: an absolute one and
---- four times the machine's epsilon, relative to the root
-fn xtol_default[]
-    return 0.000000000002
-
+--- the tolerance relative to the root scipy's interval methods stop at:
+--- four times the machine's epsilon (the absolute one, 2e-12, is their
+--- `xtol`)
 fn rtol_default[]
     return 4.0 * (0.5 ^ 52)
 

@@ -566,6 +566,24 @@ test searches_with_binary_operators_alone[]
         c = expr.counts[t]
         assert[c.operators eq c.binaries]
 
+--- a search started from `defaults[]`, as the README starts one, made
+--- shorter here: it runs with their operators, within their size, and the
+--- same search again finds the same equations
+test searches_from_the_defaults[]
+    k = _samples[]
+    o = defaults[]
+    o.iterations = 1
+    o.populations = 1
+    o.cycles = 5
+    f = fit[k.cols, k.y, o]
+    assert[len[f.equations] gt 0]
+    for t in f.trees
+        assert[expr.size[t] lte 20]
+        for n in t
+            assert[n.op in ['c', 'x', '+', '-', '*', '/', 'sin', 'cos', 'exp'], 'the default search used `n.op`']
+    g = fit[k.cols, k.y, o]
+    assert[join[g.equations.equation, ' | '] eq join[f.equations.equation, ' | ']]
+
 --- the front holds the best of every member that lived: the search's own
 --- draws made again, and the lowest loss seen at each complexity after
 --- each cycle

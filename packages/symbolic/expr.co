@@ -39,10 +39,7 @@ fn arity[op]
 fn size[t]
     return len[t]
 
---- the index of node `i`'s first child, and of its second
-fn child_a[t, i]
-    return i + 1
-
+--- the index of node `i`'s second child (its first is node i + 1)
 fn child_b[t, i]
     return i + 1 + t[i + 1].size
 
