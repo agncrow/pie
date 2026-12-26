@@ -172,6 +172,28 @@ for name, p in [('2', 2.0), ('3', 3.0), ('1', 1.0), ('inf', inf)]:
     case('lp_pool_of_zeros_' + name, lambda x, p=p: F.lp_pool1d(x, p, 2), ['holes'])
 case('lp_pool2d_of_zeros', lambda x: F.lp_pool2d(x, 2.0, 2), ['plane_of_holes'])
 
+# norms: the largest of |x|, its gradient shared among ties; the count of
+# nonzeros; a power below 1 of an item of 0; vectors; a NaN, which passes; and
+# inputs broadcast to one another before their norms are taken
+inputs['tied'] = torch.tensor([[2.0, -2.0, 1.0, 2.0], [0.0, 0.0, 0.0, 0.0], [-1.0, 0.5, 0.75, 0.0]])
+inputs['tied_nan'] = torch.tensor([[2.0, -2.0, 1.0, 2.0], [0.0, float('nan'), 1.0, 0.0], [-1.0, 0.5, 0.75, 0.0]])
+given('row34', 3, 4)
+given('vec4', 4)
+given('other4', 4)
+given('column3', 3, 1)
+for name, p in [('inf', inf), ('least', -inf), ('count', 0.0), ('half', 0.5), ('inverse', -1.0)]:
+    case('normalize_' + name, lambda x, p=p: F.normalize(x, p), ['tied'])
+    case('pairwise_distance_' + name, lambda x, y, p=p: F.pairwise_distance(x, y, p, 0.0 if p == 0.5 else 1e-6), ['tied', 'row34'])
+case('normalize_nan', lambda x: F.normalize(x), ['tied_nan'])
+case('normalize_nan_inf', lambda x: F.normalize(x, inf), ['tied_nan'], 0)
+case('pairwise_distance_nan', lambda x, y: F.pairwise_distance(x, y), ['tied_nan', 'row34'])
+case('normalize_vector', lambda x: F.normalize(x, dim=0), ['vec4'])
+case('normalize_vector_3', lambda x: F.normalize(x, 3.0, 0), ['vec4'])
+case('pairwise_distance_vectors', lambda x, y: F.pairwise_distance(x, y), ['vec4', 'other4'])
+case('cosine_similarity_vectors', lambda x, y: F.cosine_similarity(x, y, 0), ['vec4', 'other4'])
+case('cosine_similarity_of_one', lambda x, y: F.cosine_similarity(x, y), ['row34', 'other4'])
+case('cosine_similarity_of_a_column', lambda x, y: F.cosine_similarity(x, y), ['row34', 'column3'])
+
 rows = []
 for name, fn, names, wrt, within in cases:
     leaves = [inputs[n].clone().requires_grad_(k < wrt) for k, n in enumerate(names)]

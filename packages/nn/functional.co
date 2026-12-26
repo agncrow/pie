@@ -184,18 +184,42 @@ fn log_softmax[x, dim = -1]
 fn softmin[x, dim = -1]
     return softmax[-x, dim]
 
---- the p-norm along axis `a` (2, 1 or any other p > 0), its gradient 0
---- where the items are all 0, as PyTorch's
+--- the p-norm along axis `a` (of a vector, one number laid `[1]`): 0
+--- counts the items that are not 0, ∞ is the largest and −∞ the smallest
+--- of their sizes. Its gradient is PyTorch's: 0 where the items are all 0,
+--- none for a count, none for an item of 0 where p is below 1, whose
+--- slope is ∞, and shared evenly among the items as large as the largest
 fn _norm_along[x, p, a]
+    lay = math.zeros[1]
+    if p eq 0.0
+        none = sign[x] * 0.0
+        return lay + sum[where[x eq 0.0, none, none + 1.0], a]
+    sizes = abs[x]
     if p eq 1.0
-        return sum[abs[x], a]
+        return lay + sum[sizes, a]
     if p eq 2.0
-        squares = sum[x .* x, a]
-        some = squares gt 0.0
+        squares = lay + sum[x .* x, a]
+        some = squares ne 0.0
         root = sqrt[where[some, squares, _zeros_like[squares] + 1.0]]
         return where[some, root, _zeros_like[squares]]
-    powers = sum[abs[x] .^ p, a]
-    some = powers gt 0.0
+    if p eq inf or p eq -inf
+        far = sizes
+        if p lt 0.0
+            far = -sizes
+        top = lay + max[far, a]
+        below = math.flatten[shapes.kept[math.flatten[top], x.shape, a] - far] gt 0.0
+        blank = math.zeros[len[below]]
+        largest = shapes.laid[where[below, blank, math.flatten[sizes]], x.shape]
+        ties = shapes.laid[where[below, blank, blank + 1.0], x.shape]
+        shared = (lay + sum[largest, a]) ./ (lay + sum[ties, a])
+        --- `shared` itself, of the rank its mask states
+        return where[top lt -inf, top, shared]
+    terms = sizes .^ p
+    if p lt 1.0
+        none = x eq 0.0
+        terms = where[none, _zeros_like[x] + 0.0 ^ p, where[none, _zeros_like[x] + 1.0, sizes] .^ p]
+    powers = lay + sum[terms, a]
+    some = powers ne 0.0
     root = where[some, powers, _zeros_like[powers] + 1.0] .^ (1.0 / p)
     return where[some, root, _zeros_like[powers]]
 
@@ -203,8 +227,8 @@ fn _norm_along[x, p, a]
 --- than eps
 fn normalize[x, p = 2.0, dim = 1, eps = 0.000000000001]
     a = shapes.axis[x, dim]
-    n = _norm_along[x, p, a]
-    return x ./ shapes.kept[math.flatten[where[n gt eps, n, n * 0.0 + eps]], x.shape, a]
+    n = math.flatten[_norm_along[x, p, a]]
+    return x ./ shapes.kept[where[n lt eps, n * 0.0 + eps, n], x.shape, a]
 
 --- dropout[x, p, training, noise]: each number kept where its draw is 1
 --- and scaled by 1 / (1 − p), as PyTorch's (x · (noise / (1 − p))); x
@@ -435,17 +459,20 @@ fn instance_norm[x, w = 1.0, b = 0.0, eps = 0.00001]
     return group_norm[x, x.shape[1], w, b, eps]
 
 --- cosine_similarity[x1, x2]: x1 · x2 over the product of their norms
---- along `dim`, each norm held no less than eps
+--- along `dim`, each norm held no less than eps. Inputs of other sizes are
+--- broadcast to one another first, so a norm is of the items compared
 fn cosine_similarity[x1, x2, dim = 1, eps = 0.00000001]
-    a = shapes.axis[x1, dim]
-    n1 = _norm_along[x1, 2.0, a]
-    n2 = _norm_along[x2, 2.0, a]
-    held1 = shapes.kept[math.flatten[where[n1 gt eps, n1, n1 * 0.0 + eps]], x1.shape, a]
-    held2 = shapes.kept[math.flatten[where[n2 gt eps, n2, n2 * 0.0 + eps]], x2.shape, a]
-    return sum[(x1 ./ held1) .* (x2 ./ held2), a]
+    u = x1 + _zeros_like[x2]
+    v = x2 + _zeros_like[x1]
+    a = shapes.axis[u, dim]
+    nu = math.flatten[_norm_along[u, 2.0, a]]
+    nv = math.flatten[_norm_along[v, 2.0, a]]
+    held1 = shapes.kept[where[nu lt eps, nu * 0.0 + eps, nu], u.shape, a]
+    held2 = shapes.kept[where[nv lt eps, nv * 0.0 + eps, nv], v.shape, a]
+    return sum[(u ./ held1) .* (v ./ held2), a]
 
 --- pairwise_distance[x1, x2]: the p-norm of x1 − x2 + eps along the last
---- axis
+--- axis (of two vectors, one number laid `[1]`)
 fn pairwise_distance[x1, x2, p = 2.0, eps = 0.000001]
     d = x1 - x2 + eps
     return _norm_along[d, p, len[d.shape] - 1]
