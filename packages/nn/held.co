@@ -341,11 +341,15 @@ fn row_of[name, answers, k, x, y, z, u, grads]
     return row
 
 --- the largest difference of two rows, relative where a number is above
---- 1 and absolute below; a row of another length is apart by ∞
+--- 1 and absolute below; a row of another length is apart by ∞, and so is
+--- one with a NaN, which is above no limit it is held to
 fn apart[got, want]
     if len[got] ne len[want]
         return inf
-    return max[abs[got - want] ./ (abs[want] + 1.0)]
+    gap = max[abs[got - want] ./ (abs[want] + 1.0)]
+    if gap ne gap
+        return inf
+    return gap
 
 --- the cases whose rows are not the reference's, each with its distance
 fn disagreements[]
