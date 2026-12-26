@@ -7,6 +7,21 @@
 --- --packages stats` from pie's root.
 use math, sys
 
+--- whether every value of a vector is the same number, which leaves nothing
+--- to divide by: asked of the values, since the rounding of their mean can
+--- give a spread of 1e-17 to a constant (0.1 three times over)
+fn _flat[t]
+    if len[t] eq 0
+        return false
+    return min[t] eq max[t]
+
+--- the sum of the squares about the mean, 0 of a constant
+fn _squares[t]
+    if _flat[t]
+        return 0.0
+    d = t - mean[t]
+    return sum[d .* d]
+
 --- `median[x]`: the middle value, or the mean of the two middle ones
 fn median[x]
     x_t = tensor[x]
@@ -58,7 +73,7 @@ fn percentile[x, p]
 fn zscore[x]
     x_t = tensor[x]
     s = std[x_t]
-    if s eq 0.0
+    if s eq 0.0 or _flat[x_t]
         return x_t * 0.0
     return (x_t - mean[x_t]) / s
 
@@ -86,12 +101,14 @@ fn corr[x, y]
     c = cov[x_t, y_t]
     sx = std[x_t]
     sy = std[y_t]
-    if sx eq 0.0 or sy eq 0.0
+    if sx eq 0.0 or sy eq 0.0 or _flat[x_t] or _flat[y_t]
         return nan
     return c / (sx * sy)
 
 --- `linreg[x, y]`: the line y = slope · x + intercept through two series
---- of one length, with its r²; NaN of fewer than two points
+--- of one length, with its r² (1 where y does not vary: the line meets
+--- every point); NaN of fewer than two points, and a slope and an r² of NaN
+--- where x does not vary
 fn linreg[x, y]
     x_t = tensor[x]
     y_t = tensor[y]
@@ -106,14 +123,14 @@ fn linreg[x, y]
     dx = x_t - mx
     dy = y_t - my
     ss_xy = sum[dx .* dy]
-    ss_xx = sum[dx .* dx]
+    ss_xx = _squares[x_t]
     if ss_xx eq 0.0
         return map[slope = nan, intercept = my, r2 = nan]
     slope = ss_xy / ss_xx
     intercept = my - slope * mx
     residual = y_t - (x_t * slope + intercept)
     ss_res = sum[residual .* residual]
-    ss_tot = sum[dy .* dy]
+    ss_tot = _squares[y_t]
     r2 = 1.0
     if ss_tot ne 0.0
         r2 = 1.0 - ss_res / ss_tot
@@ -121,7 +138,9 @@ fn linreg[x, y]
 
 --- `ttest[x, y]`: Welch's two-sample t-test — the statistic `t` and the
 --- two-tailed `p` from the t-distribution with Welch–Satterthwaite's
---- degrees of freedom; NaN of fewer than two values on a side
+--- degrees of freedom; NaN of fewer than two values on a side. Two sides
+--- that do not vary are as far apart as can be (`t` infinite, `p` 0), or
+--- NaN where they are the same number
 fn ttest[x, y]
     x_t = tensor[x]
     y_t = tensor[y]
@@ -131,13 +150,13 @@ fn ttest[x, y]
         return map[t = nan, p = nan]
     m1 = mean[x_t]
     m2 = mean[y_t]
-    d1 = x_t - m1
-    d2 = y_t - m2
-    s1 = sum[d1 .* d1] / (n1 - 1.0)
-    s2 = sum[d2 .* d2] / (n2 - 1.0)
+    s1 = _squares[x_t] / (n1 - 1.0)
+    s2 = _squares[y_t] / (n2 - 1.0)
     se = sqrt[s1 / n1 + s2 / n2]
     if se eq 0.0
-        return map[t = nan, p = nan]
+        if min[x_t] eq min[y_t]
+            return map[t = nan, p = nan]
+        return map[t = (min[x_t] - min[y_t]) * inf, p = 0.0]
     t = (m1 - m2) / se
     v1 = s1 / n1
     v2 = s2 / n2
@@ -190,7 +209,9 @@ fn chisq[observed, expected]
     return map[chi2 = chi2, p = _gamma_tail[float[a - 1] / 2.0, chi2 / 2.0]]
 
 --- `anova[groups]`: one-way ANOVA of a list of two groups or more — `f`
---- and its `p` from the F-distribution
+--- and its `p` from the F-distribution. Groups none of which varies are as
+--- far apart as can be (`f` infinite, `p` 0), or NaN where every value is
+--- the same number; NaN too of a group of no values, or of groups of one
 fn anova[groups]
     k = len[groups]
     if k lt 2
@@ -198,6 +219,8 @@ fn anova[groups]
     total = 0
     grand = 0.0
     for g in groups
+        if len[g] eq 0
+            return map[f = nan, p = nan]
         total = total + len[g]
         grand = grand + sum[g]
     if total lte k
@@ -205,16 +228,21 @@ fn anova[groups]
     grand_mean = grand / float[total]
     between = 0.0
     within = 0.0
+    least = inf
+    most = -inf
     for g in groups
-        ni = float[len[g]]
-        gm = mean[g]
-        between = between + ni * (gm - grand_mean) * (gm - grand_mean)
-        dg = g - gm
-        within = within + sum[dg .* dg]
+        t = tensor[g]
+        gm = mean[t]
+        between = between + float[len[t]] * (gm - grand_mean) * (gm - grand_mean)
+        within = within + _squares[t]
+        least = min[least, min[t]]
+        most = max[most, max[t]]
+    if least eq most
+        return map[f = nan, p = nan]
+    if within eq 0.0
+        return map[f = inf, p = 0.0]
     df_between = float[k - 1]
     df_within = float[total - k]
-    if df_within lte 0.0 or within eq 0.0
-        return map[f = inf, p = 0.0]
     f = (between / df_between) / (within / df_within)
     --- the tail itself, I_(1−z)(b, a), which 1 − I_z(a, b) had lost past
     --- 1e-16
@@ -250,7 +278,7 @@ fn _ks_p[lam]
 --- distance scaled as Stephens scales it, (√n + 0.12 + 0.11/√n)·d
 --- (Numerical Recipes' `probks`): nearer the exact p for small samples
 --- than scipy's `method='asymp'`, which scales by √n, and the same as n
---- grows
+--- grows. NaN of no data, and against `'normal'` of data that does not vary
 fn kstest[data, dist]
     data_t = tensor[data]
     if dist ne 'normal' and dist ne 'uniform'
@@ -261,11 +289,10 @@ fn kstest[data, dist]
     s = flatten[sort[data_t]]
     cdf = s * 0.0
     if dist eq 'normal'
-        m = mean[s]
         sd = std[s]
-        z = s * 0.0
-        if sd gt 0.0
-            z = (s - m) / sd
+        if sd eq 0.0 or _flat[s]
+            return map[d = nan, p = nan]
+        z = (s - mean[s]) / sd
         cdf = 0.5 * (1.0 + erf[z / sqrt[2.0]])
     else
         cdf = clip[s, 0.0, 1.0]
@@ -379,3 +406,35 @@ test the_tails_are_whole[]
     assert[abs[near.p - 0.006737946999085468] lt 0.000000000001]
     a = anova[[[1.0, 2.0, 3.0, 2.0, 1.5], [100.0, 101.0, 102.0, 100.5, 101.5], [200.0, 201.0, 202.0, 203.0, 201.0]]]
     assert[abs[a.p / (9.695276168755455 * 10.0 ^ -25.0) - 1.0] lt 0.000000001]
+
+--- a series of one number has no spread whatever the rounding of its mean
+--- says (0.1 three times has a mean of 0.10000000000000002): each function
+--- answers what it answers of 1.0 three times, which is scipy 1.18.1's
+--- answer — NaN from `pearsonr`, `linregress`'s slope, `f_oneway` of one
+--- number throughout and `kstest` against a normal of no spread, and as
+--- far apart as can be from `ttest_ind` and `f_oneway` of two numbers
+test a_constant_has_no_spread[]
+    for v in [0.1, 1.0, 0.7, 1000000.1]
+        flat = [v, v, v]
+        three = [1.0, 2.0, 4.0]
+        assert[zscore[flat] eq [0.0, 0.0, 0.0]]
+        r = corr[flat, three]
+        assert[r ne r]
+        q = corr[flat, [0.7, 0.7, 0.7]]
+        assert[q ne q]
+        upright = linreg[flat, three]
+        assert[upright.slope ne upright.slope and upright.r2 ne upright.r2]
+        level = linreg[three, flat]
+        assert[abs[level.slope] lt 0.000000001 and level.r2 eq 1.0]
+        same = ttest[flat, [v, v, v, v, v]]
+        assert[same.t ne same.t and same.p ne same.p]
+        below = ttest[flat, [v + 1.0, v + 1.0]]
+        assert[below.t eq -inf and below.p eq 0.0]
+        above = ttest[flat, [v - 1.0, v - 1.0]]
+        assert[above.t eq inf and above.p eq 0.0]
+        alike = anova[[flat, flat, flat]]
+        assert[alike.f ne alike.f and alike.p ne alike.p]
+        apart = anova[[flat, three * 0.0 + v + 1.0]]
+        assert[apart.f eq inf and apart.p eq 0.0]
+        k = kstest[flat, 'normal']
+        assert[k.d ne k.d and k.p ne k.p]
