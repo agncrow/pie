@@ -36,7 +36,7 @@ holds a target (or a class) for each.
 | `logistic` | `fit[x, y, steps, rate]` → `Logistic[coef, intercept]`, `y` of 0s and 1s | `probability[m, x]`, `classify[m, x]` — a 0 or 1 per row |
 | `kmeans` | `fit[x, k, rounds]` → `Clusters[centres, labels]` | `assign[c, r]` — the nearest centre's index |
 | `tree` | `fit[x, y, depth]` → the root `Node`, `y` of int classes | `classify[t, r]` — a class for one sample |
-| `mlp` | `fit[x, y, hidden, steps, rate, seed]` → `Net[w1, b1, w2, b2]`, by `grad` | `probability[net, x]`, `classify[net, x]` |
+| `mlp` | `fit[x, y, hidden, steps, rate, seed_n]` → `Net[w1, b1, w2, b2]`, by `grad` | `probability[net, x]`, `classify[net, x]` |
 | `softmax` | `fit[x, y, classes, steps, rate]` → `Softmax[w, b, classes]`, `y` of int classes, by `grad` | `scores[m, x]` — a row of scores per sample; `classify[m, x]` — the greatest's class per row |
 | `svm` | `fit[x, y, steps, rate]` → `Svm[w, b]`, `y` of −1s and 1s, by `grad` | `classify[m, x]` — −1 or 1 per row |
 | `ridge` | `fit[x, y, penalty]` → `Ridge[coef, intercept]` | `predict[m, x]` — a number per row |
@@ -45,7 +45,7 @@ holds a target (or a class) for each.
 | `pca` | `fit[x, k]` → `Pca[means, components, explained]` | `transform[p, x]` — each row's coordinates along the components |
 | `forest` | `fit[x, y, trees, depth, seed]` → `Forest[trees]`, `y` of int classes | `classify[f, r]` — the class most trees give |
 | `metrics` | — | `accuracy`, `precision`, `recall`, `f1` (the class 1 against 0), `rmse`, `mae`, `r2`, each `[truth, guess]` |
-| `prepare` | `divide[x, y, share, seed]` → `Split[x_train, y_train, x_test, y_test]`; `fit_scale[x]` → `Scale[means, spreads]`; `labels[names]` → `Labels[names]` | `scale[s, x]` — the rows standardised; `polynomial[x, degree]` — the rows with their products of features (classes as columns of ones and zeros are math's `onehot[y, classes]`); `code[l, name]`, `codes[l, names]` — names as ints |
+| `prepare` | `divide[x, y, share, seed_n]` → `Split[x_train, y_train, x_test, y_test]`; `fit_scale[x]` → `Scale[means, spreads]`; `labels[names]` → `Labels[names]` | `scale[s, x]` — the rows standardised; `polynomial[x, degree]` — the rows with their products of features (classes as columns of ones and zeros are math's `onehot[y, classes]`); `code[l, name]`, `codes[l, names]` — names as ints |
 | `boost` | `fit[x, y, trees, depth, rate, min_leaf = 1]` → `Boost[base, rate, trees, losses, importances, ties]`, gradient-boosted regression trees; `fit_classes[x, y, trees, depth, rate, min_leaf = 1]` → `Classes[bases, rate, stages, losses, importances, ties, labels]`, `y` of int classes | `predict[m, x]` — a number per row; `probability[c, x]` — a probability per class per row, in the order of `c.labels`; `classify[c, x]` — the likeliest class per row |
 | `lasso` | `fit[x, y, penalty, ratio, steps]` → `Lasso[coef, intercept]`, `ratio` 1 the lasso, 0 ridge, between them the elastic net | `predict[m, x]` — a number per row |
 | `kernel_svm` | `fit[x, y, width, c, steps, rate]` → `KernelSvm[x, y, alpha, width]`, a radial kernel, `y` of −1s and 1s | `classify[m, x]` — −1 or 1 per row; `score[m, r]` — a sample's decision value, 0 on the boundary and ±1 at the margin's edges |
@@ -54,14 +54,14 @@ holds a target (or a class) for each.
 | `agglomerative` | `fit[x, k, linkage]` → `Merged[labels]`, linkage `'single'`, `'complete'` or `'average'` | — |
 | `mixture` | `fit[x, k, rounds]` → `Mixture[weights, means, variances]`, by expectation–maximisation | `probability[m, r]` — a probability per curve; `classify[m, r]` — the likeliest curve |
 | `isolation` | `fit[x, trees, sample, seed]` → `Isolation[trees, sample]` | `score[f, r]` — an anomaly score, 0 to 1; `anomalies[f, x, threshold]` — the rows scoring at least it |
-| `crossval` | `crossval[x, y, folds, seed, fit, score]` → `Folds[scores, mean]`; `search[x, y, folds, seed, candidates, fit, score]` → `Search[best, score, scores]`, `score` the best candidate's mean score | `fit` a function of (x, y) — or (x, y, candidate) — answering a model, `score` one of (model, x, y) answering a number (`fit_ridge`, `score_ridge` show the shape) |
+| `crossval` | `crossval[x, y, folds, seed_n, fitter, scorer]` → `Folds[scores, mean]`; `search[x, y, folds, seed_n, candidates, fitter, scorer]` → `Search[best, score, scores]`, `score` the best candidate's mean score | `fitter` a function of (x, y) — or (x, y, candidate) — answering a model, `scorer` one of (model, x, y) answering a number (`fit_ridge`, `score_ridge` show the shape) |
 
-- `regression` solves the centred inputs by least squares (`lstsq`), so the
+- `regression` solves the centred inputs by least squares, so the
   intercept is exact and `r2` says how much of `y`'s variance the fit explains
   (1 for a target that does not vary, NaN of one sample). Where the features
-  do not settle the coefficients, the smallest that fit are taken, and each
-  is taken at its own scale: a day's return keeps its coefficient beside a
-  value in dollars. `linreg` in pie's `stats` is the one-input case.
+  do not settle the coefficients, the smallest that fit are taken. Each
+  feature counts at its own scale: a day's return keeps its coefficient
+  beside a value in dollars. `linreg` in pie's `stats` is the one-input case.
 - `logistic` descends the mean binary cross-entropy, with the weights held
   as a column so that `x * w` is the matrix product.
 - `kmeans` takes the first `k` samples as its first centres and stops early
@@ -70,7 +70,7 @@ holds a target (or a class) for each.
   impurity, down to `depth` levels or a pure node.
 - `mlp` has ReLU hidden units and a sigmoid output, and descends the mean
   binary cross-entropy with its gradient by `grad`, nothing written out;
-  its weights start from `seed`.
+  its weights start from `seed_n`.
 - `ridge` solves (XᵀX + penalty·I) coef = Xᵀy on the centred inputs, the
   intercept exact and unpenalised; `penalty = 0` is least squares, the
   smallest coefficients taken where the features do not settle them (one that
@@ -113,7 +113,7 @@ holds a target (or a class) for each.
 - `crossval.search` answers the candidate of the greatest score, so an error
   (`rmse`) is handed as its negative; one scored NaN is never the best of
   others that have a score.
-- `prepare.divide` shuffles the rows from `seed` and holds `share` of them
+- `prepare.divide` shuffles the rows from `seed_n` and holds `share` of them
   out, refusing a share that leaves a side with no row; `fit_scale`/`scale`
   standardise by the training rows' means and spreads (a spread of zero read
   as one).

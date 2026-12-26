@@ -1,5 +1,5 @@
 --- Getting data ready for a model: a split into a training and a test
---- set (the rows shuffled from `seed`, so a split is the same every run),
+--- set (the rows shuffled from `seed_n`, so a split is the same every run),
 --- features standardised to a mean of zero and a spread of one by what
 --- the training rows showed, the products of features for a linear model
 --- to bend with, and names as codes (classes as columns of ones and
