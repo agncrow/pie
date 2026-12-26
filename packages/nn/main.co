@@ -118,7 +118,9 @@ fn group_norm[groups, channels, eps = 0.00001, affine = true]
     return _leaf['group_norm', own, [groups, channels], [eps], '', [affine]]
 
 --- instance_norm[features]: each channel of each item over its own
---- numbers (nn.InstanceNorm1d, 2d and 3d; no running statistics)
+--- numbers (nn.InstanceNorm1d, 2d and 3d; no running statistics). Two axes
+--- are one item's, `[C, L]`, as InstanceNorm1d reads them; an item of an
+--- image takes its batch axis, `[1, C, H, W]`
 fn instance_norm[features, eps = 0.00001, affine = false]
     own = 0
     if affine
@@ -779,6 +781,8 @@ fn _unfit[layer, dims]
     --- (PyTorch reads the number of channels a norm was made with only
     --- where it holds something for each: a weight, a running mean)
     channels = dims[1]
+    if f eq 'instance_norm' and k eq 2
+        channels = dims[0]
     if f eq 'batch_norm' and (layer.flags[0] or layer.flags[1]) and channels ne layer.ints[0]
         return 'batch_norm: expected input with `layer.ints[0]` channels, but got `channels` channels instead'
     if f eq 'group_norm' and layer.flags[0] and channels ne layer.ints[1]
@@ -855,7 +859,10 @@ fn _run[layer, theta, v, dims, noise]
     if f eq 'instance_norm'
         c = layer.ints[0]
         eps = layer.floats[0]
-        x = _channeled[v, dims]
+        laid = dims
+        if len[dims] eq 2
+            laid = concat[[1], dims]
+        x = _channeled[v, laid]
         if not layer.flags[0]
             return m.flatten[functional.instance_norm[x, 1.0, 0.0, eps]]
         return m.flatten[functional.instance_norm[x, _numbers[theta, at, c], _numbers[theta, at + c, c], eps]]
@@ -2354,3 +2361,5 @@ test a_layer_refuses_an_input_of_other_sizes[]
     _unfit[group_norm[2, 4, affine = false], [2, 6, 3]] eq ''
     _unfit[instance_norm[1, affine = true], [2, 4, 3]] ne ''
     _unfit[instance_norm[3], [2, 4, 3]] eq ''
+    _unfit[instance_norm[4, affine = true], [4, 5]] eq ''
+    _unfit[instance_norm[5, affine = true], [4, 5]] ne ''

@@ -15,3 +15,4 @@ flatten,img,none,none,train,1,1.weight:2x12 1.bias:2
 dropout_eval,b,none,none,eval,1,0.weight:4x5 0.bias:4
 activations,b,none,none,train,1,none
 nested,b,none,none,train,1,0.0.weight:4x5 0.0.bias:4 1.0.weight:4 1.1.weight:2x4 1.1.bias:2
+instance_one,b,none,none,train,1,weight:4 bias:4

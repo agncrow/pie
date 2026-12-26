@@ -366,6 +366,8 @@ model('flatten', lambda: tnn.Sequential(tnn.Flatten(), tnn.Linear(12, 2), tnn.Lo
 model('dropout_eval', lambda: tnn.Sequential(tnn.Linear(5, 4), tnn.Dropout(0.5), tnn.ReLU()), ['b'], mode='eval')
 model('activations', lambda: tnn.Sequential(tnn.ELU(0.5), tnn.Hardtanh(-0.8, 0.9), tnn.Softplus(2.0), tnn.LeakyReLU(0.1), tnn.Softmax(dim=0)), ['b'])
 model('nested', lambda: tnn.Sequential(tnn.Sequential(tnn.Linear(5, 4), tnn.Mish()), tnn.Sequential(tnn.LayerNorm(4, bias=False), tnn.Linear(4, 2))), ['b'])
+# (two axes are one item's, [C, L]: b's 4 rows are 4 channels)
+model('instance_one', lambda: tnn.InstanceNorm1d(4, affine=True), ['b'])
 
 mrng = np.random.default_rng(20261108)
 

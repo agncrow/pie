@@ -46,6 +46,8 @@ fn model_of[name]
         first = nn.sequential[[nn.linear[5, 4], nn.mish[]]]
         second = nn.sequential[[nn.layer_norm[[4], bias = false], nn.linear[4, 2]]]
         return nn.sequential[[first, second]]
+    if name eq 'instance_one'
+        return nn.instance_norm[4, affine = true]
     return nn.sequential[[nn.elu[0.5], nn.hardtanh[-0.8, 0.9], nn.softplus[2.0], nn.leaky_relu[0.1], nn.softmax[0]]]
 
 
