@@ -1,5 +1,5 @@
 --- Gradient boosting held against scikit-learn: a folder of data sets
---- scikit-learn fitted (written by boost_bench.py beside the README),
+--- scikit-learn fitted (written by boost_bench.py, out of the repository),
 --- each with its predictions or probabilities, its training loss per
 --- stage and its feature importances — and the largest difference between
 --- those and this package's, fitted the same way. Run it in both modes;
@@ -36,10 +36,14 @@ fn column_of[f, name]
         out = push[out, v[i]]
     return out
 
+--- the largest difference between two lists; an answer that is no number
+--- is the worst there is
 fn worst[a, b]
     out = 0.0
     for i in range[len[a]]
         d = abs[a[i] - b[i]]
+        if d ne d
+            return d
         if d gt out
             out = d
     return out

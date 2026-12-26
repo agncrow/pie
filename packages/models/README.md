@@ -114,9 +114,9 @@ holds a target (or a class) for each.
   `min_leaf` samples, as scikit-learn's splitter does. `losses` is the
   training loss after each stage (the mean squared error, or the mean log
   loss), `importances` each feature's share of the gain, and `ties` how
-  many nodes another feature split just as well (the first is taken;
-  scikit-learn takes one by its own random order). See Against
-  scikit-learn.
+  many nodes another split served just as well, another feature's or
+  another threshold of the same. `classify` answers the second of two
+  classes that are even, as scikit-learn does. See Against scikit-learn.
 - `crossval.search` answers the candidate of the greatest score, so an error
   (`rmse`) is handed as its negative; one scored NaN is never the best of
   others that have a score.
@@ -140,24 +140,28 @@ per sample on 150 rows of five features (30 trees of depth 3; 25 of depth
 of depth 2 with three a leaf), three classes on four features (20 of
 depth 3; 15 of depth 2 with four a leaf) — and prints the largest
 difference between scikit-learn's answers and this package's, fitted the
-same way (2026-10-05, scikit-learn 1.9.1):
+same way. Over seven such folders, 42 fits (2026-12-26, scikit-learn
+1.9.1):
 
-| Answer | Difference |
-|---|---|
-| the predictions, on the training rows | 1e-15 |
-| the probabilities of two and of three classes | 0 |
-| the training loss after each stage | 2e-15 |
-| the feature importances, where no node split on a tie | 2e-15 |
-| the feature importances, where nodes did (20, 1, 14 and 12 of them) | up to 0.018 |
+| Answer | No node split on a tie (16 fits) | One to 60 nodes did (26 fits) |
+|---|---|---|
+| the predictions, on the training rows | 4e-15 | 4e-15 |
+| the probabilities of two and of three classes | 4e-16 | 4e-16 in 11 fits of 18, up to 0.11 in the others |
+| the training loss after each stage | 8e-15 | up to 0.018 |
+| the feature importances | 3e-15 | up to 0.021 |
 
-Where two features split a node's samples the same way — common at the
-small nodes a deep tree ends in — the improvement ties exactly, and
-scikit-learn breaks the tie by the random order it visits features in,
-where this package takes the first: the trees then differ in which
-feature a tied node names, so their importances differ, though every
-training row lands in the same leaf and is predicted alike. `ties`
-counts such nodes. A larger `min_leaf` leaves fewer. The package's own
-tests hold three small, tie-free fits to scikit-learn's numbers to 1e-12.
+Two splits can serve a node's samples just as well: two features that
+part them the same way, common at the small nodes a deep tree ends in, or
+two cuts that part them differently for the same gain, common among
+classes, whose gradients take few values. The last digit of the sums then
+decides, and in scikit-learn the random order it visits the features in;
+this package takes the first of the largest. Where both part the samples
+the same way, the trees differ only in the feature the node names: in the
+importances, and for a row they were not fitted to. Where they do not,
+the answers differ on the training rows too. `ties` counts such nodes: a
+fit with none is scikit-learn's, and a larger `min_leaf` leaves fewer.
+The package's own tests hold three small fits to scikit-learn's numbers
+to 1e-12.
 `crow run -i packages/models/compare.co <folder>` and `crow run` print
 the same lines; the folder is written by a script kept with the PySR one
 (`boost_bench.py`: `scikit-learn` in a Python environment), out of the

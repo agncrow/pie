@@ -9,13 +9,16 @@
 --- targets are all one value. `x` holds a row of features per sample, `y`
 --- a number (or an int class) for each. The predictions, probabilities,
 --- the loss after each stage and the feature importances agree with
---- scikit-learn's to 1e-12 (the README says how).
+--- scikit-learn's to 1e-12 where no node's split is a tie (`ties` counts
+--- them; the README says how).
 use math
 
 --- a tree's node: a leaf's value, or a split and its sides; `members` the
 --- training samples it holds, `n` how many, `impurity` their variance,
---- `tied` whether another feature split them just as well (the first
---- feature is taken; scikit-learn takes one by its own random order)
+--- `tied` whether another split served them just as well — another
+--- feature's, or another threshold of the same (which is taken the
+--- rounding of the sums decides, and in scikit-learn the random order it
+--- visits the features in too)
 struct Node [leaf, value, feature, threshold, left, right, members, n, impurity, tied]
 --- a number per sample: the base, a tree per stage, the mean squared
 --- error after each stage, the feature importances, and how many nodes
@@ -66,14 +69,18 @@ fn side[col, idx, threshold, want_left]
 --- scikit-learn's criterion compares them), scanned as scikit-learn
 --- scans — the sorted values, a candidate between two that differ, each
 --- side at least `min_leaf` samples — or no feature when no split is
---- allowed
+--- allowed. Two splits that reduce the error alike seldom sum to the same
+--- last digit, so a tie is a difference the rounding of the sums can make
 struct Split [feature, threshold, found, tied]
 
 fn best_split[cols, g, idx, min_leaf]
     n = len[idx]
     total = 0.0
+    squares = 0.0
     for i in idx
         total = total + g[i]
+        squares = squares + g[i] * g[i]
+    rounding = n * epsilon[] * squares
     best = Split[-1, 0.0, false, false]
     best_proxy = 0.0
     for f in range[len[cols]]
@@ -93,12 +100,12 @@ fn best_split[cols, g, idx, min_leaf]
                     proxy = left_sum * left_sum / wl + right_sum * right_sum / wr
                     if not best.found or proxy gt best_proxy
                         t = prev / 2.0 + cur / 2.0
-                        if t eq cur
+                        if not (t lt cur)
                             t = prev
-                        best = Split[f, t, true, false]
+                        best = Split[f, t, true, best.found and proxy lte best_proxy + rounding]
                         best_proxy = proxy
                     else
-                        if proxy eq best_proxy and f ne best.feature
+                        if proxy gte best_proxy - rounding
                             best = Split[best.feature, best.threshold, true, true]
             left_sum = left_sum + g[idx[order[q]]]
     return best
@@ -224,7 +231,8 @@ fn predict[m, x]
     return out
 
 --- the Newton step at each leaf: the mean negative gradient over the
---- mean curvature of its members (`share` is (K−1)/K for K classes)
+--- mean curvature of its members (`share` is (K−1)/K for K classes), or
+--- none where there is next to no curvature to divide by
 fn stepped[node, neg_g, prob, share]
     if node.leaf
         num = 0.0
@@ -235,7 +243,7 @@ fn stepped[node, neg_g, prob, share]
         num = num / node.n * share
         den = den / node.n
         v = 0.0
-        if den gt 0.0
+        if den gte 0.1 ^ 150
             v = num / den
         return Node[true, v, -1, 0.0, 0, 0, node.members, node.n, node.impurity, false]
     l = stepped[node.left, neg_g, prob, share]
@@ -284,6 +292,8 @@ fn fit_classes[x, y, trees, depth, rate, min_leaf = 1]
     cols = columns_of[x]
     labels = labels_of[y]
     classes = len[labels]
+    if classes lt 2
+        return error['boost: y holds two classes or more, got `classes`', 'boost']
     k = classes
     if classes eq 2
         k = 1
@@ -329,10 +339,19 @@ fn fit_classes[x, y, trees, depth, rate, min_leaf = 1]
             pj = j
             if k eq 1
                 pj = 1
+            --- what each sample lacks of its class; of two, the 1 − p of
+            --- the second taken from its score, for beside 1 it loses its
+            --- digits
             neg_g = for i in every
-                hot[i][j] - probs[i][pj]
+                g = hot[i][j] - probs[i][pj]
+                if k eq 1 and hot[i][0] eq 1.0
+                    g = 1.0 / (1.0 + exp[raw[i][0]])
+                g
+            --- the probability read back from the gradient, as
+            --- scikit-learn reads it: one too small to show beside 1 is
+            --- 0, where its leaf would step by one over it
             prob = for i in every
-                probs[i][pj]
+                hot[i][j] - neg_g[i]
             tree = grow[cols, neg_g, every, depth, min_leaf]
             tree = stepped[tree, neg_g, prob, share]
             stage = push[stage, tree]
@@ -348,7 +367,7 @@ fn fit_classes[x, y, trees, depth, rate, min_leaf = 1]
                 top = 0.0
                 if v gt 0.0
                     top = v
-                loss = loss + top + ln[exp[0.0 - top] + exp[v - top]] - hot[i][0] * v
+                loss = loss + (top + ln[exp[0.0 - top] + exp[v - top]] - hot[i][0] * v)
             else
                 top = raw[i][0]
                 for v in raw[i]
@@ -358,7 +377,7 @@ fn fit_classes[x, y, trees, depth, rate, min_leaf = 1]
                 for v in raw[i]
                     total = total + exp[v - top]
                 p = position_of[labels, y[i]]
-                loss = loss + top + ln[total] - raw[i][p]
+                loss = loss + (top + ln[total] - raw[i][p])
         losses = push[losses, loss / n]
     all_trees = []
     for stage in stages
@@ -381,14 +400,19 @@ fn probability[m, x]
         probabilities_of[raw_of[m, r], len[m.bases]]
     return out
 
---- the likeliest class per row
+--- the likeliest class per row, by the raw scores; as scikit-learn
+--- answers, the second of two classes that are even, and the first of more
 fn classify[m, x]
     out = for r in x
-        p = probabilities_of[raw_of[m, r], len[m.bases]]
+        raw = raw_of[m, r]
         best = 0
-        for j in range[len[p]]
-            if p[j] gt p[best]
-                best = j
+        if len[raw] eq 1
+            if raw[0] gte 0.0
+                best = 1
+        else
+            for j in range[len[raw]]
+                if raw[j] gt raw[best]
+                    best = j
         m.labels[best]
     return out
 
@@ -455,3 +479,54 @@ test tells_a_band_and_keeps_the_labels[]
     assert[c.labels eq [3, 7]]
     assert[classify[c, x] eq band]
     assert[classify[c, [[2.5], [4.5]]] eq [7, 3]]
+
+--- splits that serve a node alike are a tie: two thresholds of a feature,
+--- of which the lower is taken, as scikit-learn 1.9.1 takes it, and two
+--- features that make the same two sides, whose sums round apart when they
+--- are met from either end
+test counts_every_tie[]
+    x = [[0.0], [1.0], [2.0], [3.0]]
+    m = fit[x, [0.0, 1.0, 1.0, 0.0], 1, 1, 1.0]
+    assert[m.ties eq 1]
+    want = [0.0, 0.66666666666666663, 0.66666666666666663, 0.66666666666666663]
+    got = predict[m, x]
+    for i in range[4]
+        assert[abs[got[i] - want[i]] lt 0.000000000001]
+    two = [[3.0, 1.0], [0.0, 3.0], [1.0, 4.0], [4.0, 0.0], [2.0, 2.0]]
+    c = fit_classes[two, [0, 1, 1, 0, 1], 1, 1, 0.5]
+    assert[c.ties eq 1]
+    assert[fit[x, [0.0, 1.0, 2.0, 7.0], 1, 1, 1.0].ties eq 0]
+
+--- probabilities next to 0 and 1, at a rate past what the data bear. In
+--- the first fit a leaf holds a class whose probability is 1e-269, too
+--- small to show beside 1: it steps by nothing, where one over it took
+--- the loss to 1e270. In the second a score reaches 1e14 beside small
+--- ones, and the loss keeps their digits. The losses and classes are
+--- scikit-learn 1.9.1's
+test holds_where_probabilities_run_out[]
+    x = [[0.0], [1.0], [1.0], [1.0], [1.0], [2.0], [4.0], [5.0], [5.0]]
+    m = fit_classes[x, [1, 1, 1, 1, 1, 1, 2, 0, 1], 30, 1, 1.0]
+    assert[m.ties eq 0]
+    assert[abs[m.losses[4] - 68.7011512234659] lt 0.0000000001]
+    assert[abs[m.losses[29] - 68.69966149279551] lt 0.0000000001]
+    assert[classify[m, x] eq [1, 1, 1, 1, 1, 1, 2, 1, 1]]
+    x = [[4.0, 0.0], [4.0, -5.0], [-4.0, -1.0], [-5.0, -4.0], [-1.0, 0.0], [5.0, 9.0], [6.0, 1.0], [-1.0, 2.0]]
+    m = fit_classes[x, [1, 1, 0, 0, 1, 1, 1, 0], 4, 1, 1.7]
+    assert[m.ties eq 0]
+    loss = [0.34761463579503393, 0.43391710932229005, 4.339793732402999, 0.026251490047767022]
+    for i in range[4]
+        assert[abs[m.losses[i] - loss[i]] lt 0.000000000001]
+
+--- samples no feature tells apart, a class each: even, and the second
+--- class answers, as scikit-learn's does at a score of 0. One class is
+--- none to tell from another. And the split between the infinities, whose
+--- midpoint is no number, keeps them apart
+test keeps_to_the_edges[]
+    m = fit_classes[[[1.0], [1.0]], [4, 2], 2, 1, 0.5]
+    assert[probability[m, [[1.0]]] eq [[0.5, 0.5]]]
+    assert[classify[m, [[1.0]]] eq [4]]
+    assert[m.importances eq [0.0]]
+    assert[not fit_classes[[[1.0], [2.0]], [4, 4], 2, 1, 0.5].ok]
+    far = 1.0 / 0.0
+    r = fit[[[0.0 - far], [far]], [0.0, 1.0], 1, 1, 1.0]
+    assert[predict[r, [[0.0 - far], [far]]] eq [0.0, 1.0]]
