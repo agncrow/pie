@@ -74,6 +74,8 @@ fn smallest[centred, yc, penalty]
 fn fit[x, y, penalty]
     if not (penalty gte 0.0)
         return error['ridge: penalty is 0 or more', 'ridge']
+    if len[x] ne len[y]
+        return error['ridge: a target for each row, got `len[x]` rows and `len[y]` targets', 'ridge']
     means = column_means[x]
     rows = for r in x
         tensor[r] - means
@@ -161,3 +163,5 @@ test no_penalty_is_least_squares[]
     none = fit[[[1.0], [2.0], [4.0]], [1.0, 2.0, 6.0], inf]
     assert[none.coef eq [0.0] and none.intercept eq 3.0]
     assert[not fit[twins, y, nan].ok]
+    --- (one target had been taken for three rows of a flat feature)
+    assert[not fit[[[1.0], [1.0], [1.0]], [5.0], 0.0].ok]

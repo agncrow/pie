@@ -27,6 +27,8 @@ fn column_means[x]
 --- the fit: centred inputs solved by least squares, the intercept from
 --- the means
 fn fit[x, y]
+    if len[x] ne len[y]
+        return error['regression: a target for each row, got `len[x]` rows and `len[y]` targets', 'regression']
     means = column_means[x]
     rows = for r in x
         r - means
@@ -89,6 +91,7 @@ test a_flat_feature_says_nothing[]
         m = fit[[[v], [v], [v]], [1.0, 2.0, 4.0]]
         assert[m.coef eq [0.0] and m.r2 eq 0.0]
         assert[abs[predict[m, [[1.0]]][0] - 2.3333333333333335] lt 0.000000000001]
+        assert[not fit[[[v], [v], [v]], [5.0]].ok]
 
 --- a value in dollars beside a day's return: exact arithmetic's
 --- coefficients, and scikit-learn 1.4.2's (1.9.1's `LinearRegression`
