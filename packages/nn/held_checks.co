@@ -84,9 +84,9 @@ test a_gradient_is_clipped_by_a_norm_of_any_type[]
     nn.total_norm[model, g, m.inf] eq 3.0
     nn.total_norm[model, g, -1.0] eq 0.0
     abs[nn.total_norm[model, g, 0.5] - 38.68089350726317] lt 0.00000000001
-    nn.total_norm[model, abs[g] + 0.5, -m.inf] eq 0.5
+    nn.total_norm[model, m.abs[g] + 0.5, -m.inf] eq 0.5
     third = [0.16666661111112963, 0.0, -0.6666664444445185, 0.33333322222225925, 0.08333330555556481, -0.24999991666669444, 0.0, 0.0, 0.9999996666667778]
-    max[abs[nn.clip_grad_norm[model, g, 1.0, 0.0] - third]] lt 0.000000000000001
+    m.max[m.abs[nn.clip_grad_norm[model, g, 1.0, 0.0] - third]] lt 0.000000000000001
     nn.clip_grad_norm[model, g, 1.0, -m.inf] eq g
 
 --- a batch norm's running statistics go into the state and come back from
