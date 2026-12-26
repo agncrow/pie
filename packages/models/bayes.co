@@ -2,23 +2,28 @@
 --- distribution per feature, fitted from the class's samples (its means
 --- and variances), and a sample is classed where the log of its prior
 --- times those densities is greatest. `x` holds a row of features per
---- sample, `y` an int class for each. A variance is floored, so a
---- feature every sample of a class shares still has a density.
+--- sample, `y` an int class for each. A billionth of the widest feature's
+--- variance is added to every variance, as scikit-learn adds it, so a
+--- feature every sample of a class shares still has a density. The
+--- classes are kept in order, and so are the probabilities.
 use math
 
 struct Bayes [classes, means, variances, priors]
 
---- the distinct classes, in the order first seen
+--- the distinct classes, in order
 fn classes_of[y]
-    out = []
+    seen = []
     for c in y
-        if c not in out
-            out = push[out, c]
-    return out
+        if c not in seen
+            seen = push[seen, c]
+    return sort[seen]
 
---- the population variance of a list of numbers
+--- the population variance of a list of numbers: 0 of one number
+--- throughout, whatever the rounding of its mean leaves
 fn spread[vals]
     t = tensor[vals]
+    if min[t] eq max[t]
+        return 0.0
     d = t - mean[t]
     return mean[d .* d]
 
@@ -30,8 +35,23 @@ fn feature_of[x, y, c, j]
             out = push[out, float[x[i][j]]]
     return out
 
+--- what every variance is given: a billionth of the widest feature's (1
+--- where no feature varies, and the priors alone decide)
+fn least_of[x]
+    widest = 0.0
+    for j in range[len[x[0]]]
+        vals = for r in x
+            float[r[j]]
+        widest = max[widest, spread[vals]]
+    if widest eq 0.0
+        return 1.0
+    return 0.000000001 * widest
+
 fn fit[x, y]
+    if len[x] ne len[y]
+        return error['bayes: a class for each row, got `len[x]` rows and `len[y]` classes', 'bayes']
     classes = classes_of[y]
+    least = least_of[x]
     n = float[len[y]]
     k = len[x[0]]
     means = []
@@ -41,7 +61,7 @@ fn fit[x, y]
         mu = for j in range[k]
             mean[feature_of[x, y, c, j]]
         v = for j in range[k]
-            max[spread[feature_of[x, y, c, j]], 0.000001]
+            spread[feature_of[x, y, c, j]] + least
         means = push[means, tensor[mu]]
         variances = push[variances, tensor[v]]
         priors = push[priors, float[len[feature_of[x, y, c, 0]]] / n]
@@ -63,7 +83,8 @@ fn classify[m, r]
             best_score = s
     return best
 
---- each class's probability for a sample, summing to one
+--- each class's probability for a sample, summing to one, in the order of
+--- `m.classes`
 fn probability[m, r]
     scores = for k in range[len[m.classes]]
         score[m, r, k]
@@ -83,3 +104,26 @@ test classes_by_each_features_density[]
     assert[p[0] gt 0.99]
     assert[abs[sum[p] - 1.0] lt 0.000001]
     assert[m.priors eq [0.5, 0.5]]
+
+--- scikit-learn 1.9.1's `GaussianNB` on features the size of a stock's
+--- returns: a variance floored at a millionth, larger than any of theirs,
+--- had called all three samples 1, and gave the probabilities in the order
+--- the classes were first seen
+test tells_small_features_apart[]
+    x = [[0.0004, 0.0003], [0.0002, 0.0001], [0.0005, 0.0004], [0.0003, 0.0004], [0.0007, 0.0002], [0.0001, 0.0002], [0.0006, 0.0005]]
+    y = [1, 0, 1, 0, 1, 0, 1]
+    m = fit[x, y]
+    assert[m.classes eq [0, 1]]
+    assert[max[abs[tensor[m.priors] - [0.42857142857142855, 0.5714285714285714]]] lt 0.000000000001]
+    asked = [[0.0003, 0.0003], [0.0004, 0.0003], [0.0002, 0.0004]]
+    said = [[0.8354038701706702, 0.1645961298293296], [0.09747684603540717, 0.9025231539645922], [0.9824400830520056, 0.01755991694799533]]
+    for i in range[3]
+        assert[max[abs[probability[m, asked[i]] - said[i]]] lt 0.000000001]
+        assert[classify[m, asked[i]] eq [0, 1, 0][i]]
+    --- a feature no sample varies adds nothing, and where none varies the
+    --- priors decide
+    flat = fit[[[0.1, 0.3], [0.1, 0.4], [0.1, 0.9], [0.1, 0.8], [0.1, 0.7]], [0, 0, 1, 1, 1]]
+    assert[abs[probability[flat, [0.1, 0.55]][0] - 0.038142016104602466] lt 0.000000001]
+    alike = fit[[[0.1], [0.1], [0.1], [0.1], [0.1]], [0, 0, 1, 1, 1]]
+    assert[max[abs[probability[alike, [0.1]] - tensor[[0.4, 0.6]]]] lt 0.000000000001]
+    assert[not fit[x, [1, 0, 1]].ok]

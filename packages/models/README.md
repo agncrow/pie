@@ -41,7 +41,7 @@ holds a target (or a class) for each.
 | `svm` | `fit[x, y, steps, rate]` → `Svm[w, b]`, `y` of −1s and 1s, by `grad` | `classify[m, x]` — −1 or 1 per row |
 | `ridge` | `fit[x, y, penalty]` → `Ridge[coef, intercept]` | `predict[m, x]` — a number per row |
 | `knn` | `fit[x, y, k]` → `Knn[x, y, k]` | `classify[m, r]` — the class most of the k nearest have; `predict[m, r]` — their mean target |
-| `bayes` | `fit[x, y]` → `Bayes[classes, means, variances, priors]`, `y` of int classes | `classify[m, r]`, `probability[m, r]` — a probability per class |
+| `bayes` | `fit[x, y]` → `Bayes[classes, means, variances, priors]`, `y` of int classes | `classify[m, r]`, `probability[m, r]` — a probability per class, in the order of `m.classes` (sorted) |
 | `pca` | `fit[x, k]` → `Pca[means, components, explained]` | `transform[p, x]` — each row's coordinates along the components |
 | `forest` | `fit[x, y, trees, depth, seed]` → `Forest[trees]`, `y` of int classes | `classify[f, r]` — the class most trees give |
 | `metrics` | — | `accuracy`, `precision`, `recall`, `f1` (the class 1 against 0), `rmse`, `mae`, `r2`, each `[truth, guess]` |
@@ -87,8 +87,9 @@ holds a target (or a class) for each.
   larger can swing past the answer and never settle. `svr` has no intercept,
   so its answer falls to 0 far from every training row: take the targets' mean
   away first where it is not about 0.
-- `bayes` fits one normal per feature per class, a variance floored so a
-  constant feature still has a density, and classes by log prior plus log
+- `bayes` fits one normal per feature per class, a billionth of the widest
+  feature's variance added to each so a constant feature still has a density
+  (scikit-learn's `var_smoothing`), and classes by log prior plus log
   densities.
 - `pca` takes the first `k` rows of Vᵀ from the SVD of the centred matrix,
   `k` at most the fewer of the samples and the features; `explained` is each
