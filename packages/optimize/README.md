@@ -35,8 +35,8 @@ and the tensor operations the spec lists.
 | | `brent[f, a, b]`, `brent_in[f, bracket]` | a `Found[x, value, iterations, calls]`: Brent's method — parabolic steps where they help, golden-section steps otherwise — from two points (bracketed first) or within a bracket whose middle point is lower than both ends (scipy's `minimize_scalar`, method `'brent'`) |
 | | `golden[f, a, b]`, `golden_in[f, bracket]` | the golden section (method `'golden'`) |
 | | `bounded[f, lo, hi]` | the minimum between two bounds (method `'bounded'`); its iterations and calls are one count, as scipy reports them |
-| `roots` | `bisect[f, a, b]`, `brentq[f, a, b]` | a `Root[x, iterations, calls]` from an interval whose ends differ in sign — halved, or by Brent's method (scipy's `bisect`, `brentq`); an error of kind `'optimize'` where the signs agree |
-| | `newton[f, df, x0]`, `secant[f, x0]` | Newton's method by the derivative, or the secant through two points (scipy's `newton` with and without `fprime`) |
+| `roots` | `bisect[f, a, b]`, `brentq[f, a, b]` | a `Root[x, iterations, calls]` from an interval whose ends differ in sign — halved, or by Brent's method (scipy's `bisect`, `brentq`); an error of kind `'optimize'` where the signs agree or `f` answers NaN |
+| | `newton[f, df, x0]`, `secant[f, x0]` | Newton's method by the derivative, or the secant through two points (scipy's `newton` with and without `fprime`); an error of kind `'optimize'` where the slope is zero or fifty steps do not converge |
 | `multi` | `nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]` | a `Best[x, value, iterations, calls, gradient_calls]`: scipy's Nelder–Mead — its first simplex, its reflections, expansions, contractions and shrinks, its stopping rule |
 | | `bfgs[f, df, x0, gtol = 0.00001]` | scipy's BFGS: the running inverse Hessian, each step's length by scipy's first Wolfe line search (MINPACK's dcsrch, ported step for step); where that search fails, scipy tries a second search and this answers what it has |
 

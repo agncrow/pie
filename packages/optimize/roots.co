@@ -18,9 +18,14 @@ fn xtol_default[]
 fn rtol_default[]
     return 4.0 * (0.5 ^ 52)
 
+--- whether two values that are not zero lie on the same side of it: read
+--- from each one's sign, since the product of two small ones is zero
+fn _same_side[a, b]
+    return (a lt 0.0) eq (b lt 0.0)
+
 --- bisection: the half of the interval whose ends differ in sign, until
 --- the half is within the tolerances; an error of kind 'optimize' where
---- the ends do not differ in sign
+--- the ends do not differ in sign, or `f` answers NaN
 fn bisect[f, a, b, xtol = 0.000000000002]
     rtol = rtol_default[]
     maxiter = 100
@@ -29,27 +34,31 @@ fn bisect[f, a, b, xtol = 0.000000000002]
     fa = f[xa]
     fb = f[xb]
     calls = 2
-    if fa * fb gt 0.0
-        return error['bisect: f[a] and f[b] must have different signs', 'optimize']
+    if not (fa eq fa and fb eq fb)
+        return error['bisect: f is NaN at an end of the interval', 'optimize']
     if fa eq 0.0
         return Root[xa, 0, calls]
     if fb eq 0.0
         return Root[xb, 0, calls]
+    if _same_side[fa, fb]
+        return error['bisect: f[a] and f[b] must have different signs', 'optimize']
     dm = xb - xa
     for i in range[maxiter]
         dm = dm * 0.5
         xm = xa + dm
         fm = f[xm]
         calls = calls + 1
-        if fm * fa gte 0.0
-            xa = xm
+        if not (fm eq fm)
+            return error['bisect: f is NaN at `xm`', 'optimize']
         if fm eq 0.0 or abs[dm] lt xtol + rtol * abs[xm]
             return Root[xm, i + 1, calls]
+        if _same_side[fm, fa]
+            xa = xm
     return error['bisect: no convergence in `maxiter` iterations', 'optimize']
 
 --- Brent's method for a root, as scipy's `brentq`: the interval's ends
 --- bracket the root; an interpolated step where it is short and inside,
---- a bisection otherwise
+--- a bisection otherwise; an error of kind 'optimize' as `bisect` has it
 fn brentq[f, a, b, xtol = 0.000000000002]
     rtol = rtol_default[]
     maxiter = 100
@@ -62,14 +71,16 @@ fn brentq[f, a, b, xtol = 0.000000000002]
     fpre = f[xpre]
     fcur = f[xcur]
     calls = 2
+    if not (fpre eq fpre and fcur eq fcur)
+        return error['brentq: f is NaN at an end of the interval', 'optimize']
     if fpre eq 0.0
         return Root[xpre, 0, calls]
     if fcur eq 0.0
         return Root[xcur, 0, calls]
-    if fpre * fcur gt 0.0
+    if _same_side[fpre, fcur]
         return error['brentq: f[a] and f[b] must have different signs', 'optimize']
     for i in range[maxiter]
-        if fpre ne 0.0 and fcur ne 0.0 and fpre * fcur lt 0.0
+        if fpre ne 0.0 and fcur ne 0.0 and not _same_side[fpre, fcur]
             xblk = xpre
             fblk = fpre
             spre = xcur - xpre
@@ -113,6 +124,8 @@ fn brentq[f, a, b, xtol = 0.000000000002]
                 xcur = xcur - delta
         fcur = f[xcur]
         calls = calls + 1
+        if not (fcur eq fcur)
+            return error['brentq: f is NaN at `xcur`', 'optimize']
     return error['brentq: no convergence in `maxiter` iterations', 'optimize']
 
 --- Newton's method from `x0` by the derivative `df` (`grad[f]`), until a
@@ -138,8 +151,10 @@ fn newton[f, df, x0, tol = 0.0000000148]
     return error['newton: no convergence in `maxiter` iterations', 'optimize']
 
 --- the secant method from `x0` (scipy's `newton` without a derivative):
---- the second point a tenth of a percent away, then the secant through
---- the last two, until a step is within `tol`
+--- the second point a hundredth of a percent and 0.0001 away, then the
+--- secant through the last two, until a step is within `tol`; an error of
+--- kind 'optimize' where `f` answers the same at both, or fifty steps do
+--- not converge
 fn secant[f, x0, tol = 0.0000000148]
     maxiter = 50
     eps = 0.0001
@@ -158,7 +173,9 @@ fn secant[f, x0, tol = 0.0000000148]
     p = 0.0
     for itr in range[maxiter]
         if q1 eq q0
-            return Root[(p1 + p0) / 2.0, itr + 1, calls]
+            if p1 ne p0
+                return error['secant: f is the same at `p0` and `p1`, which gives no step', 'optimize']
+            return Root[p1, itr + 1, calls]
         if abs[q1] gt abs[q0]
             p = (0.0 - q0 / q1 * p1 + p0) / (1.0 - q0 / q1)
         else
@@ -204,3 +221,38 @@ test refuses_an_interval_without_a_sign_change[]
     n = newton[cosine_gap, grad[cosine_gap], 1.0]
     assert[abs[n.x - 0.73908513321516067] lt 0.000000000001]
     assert[n.iterations eq 4]
+
+--- a root of the twenty-first order: near it `f` is so small that the
+--- product of two values is zero, though neither is
+fn level[x]
+    return (x - 0.3) ^ 21
+
+--- no root at all, and as small everywhere
+fn above[x]
+    return 10.0 ^ (0 - 200) * (x ^ 2 + 1.0)
+
+--- NaN left of zero
+fn rooted[x]
+    return sqrt[x] - 1.0
+
+fn unmoved[x]
+    return 1.0 + 0.0 * x
+
+--- a side is told by the sign of `f` however small it is (scipy 1.18.1's
+--- numbers on the first; it refuses the second)
+test tells_a_side_by_the_sign[]
+    q = brentq[level, 0.0, 1.0]
+    assert[abs[q.x - 0.3000000000000253] lt 0.000000000000001]
+    assert[q.iterations eq 94 and q.calls eq 95]
+    b = bisect[level, 0.0, 1.0]
+    assert[abs[b.x - 0.3000000000010914] lt 0.000000000001]
+    assert[b.iterations eq 39 and b.calls eq 41]
+    assert[not bisect[above, 0.0, 1.0].ok and not brentq[above, 0.0, 1.0].ok]
+
+--- where scipy raises, an error: `f` NaN at an end or at a step, and the
+--- secant through two points as high as each other
+test refuses_what_gives_no_step[]
+    assert[not bisect[rooted, -1.0, 3.0].ok and not brentq[rooted, -1.0, 3.0].ok]
+    assert[not bisect[rooted, 3.0, -1.0].ok and not brentq[rooted, 3.0, -1.0].ok]
+    assert[not bisect[rooted, -3.0, 2.0].ok]
+    assert[not secant[unmoved, 1.0].ok]
