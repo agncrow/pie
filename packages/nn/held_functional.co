@@ -96,6 +96,12 @@ fn applied[name, d, x1, x2, x3, x4]
         return math.flatten[F.cosine_similarity[reshape[x1, 3, 4], math.flatten[x2]]]
     if name eq 'cosine_similarity_of_a_column'
         return math.flatten[F.cosine_similarity[reshape[x1, 3, 4], reshape[x2, 3, 1]]]
+    if name eq 'prelu_channels_of_three_axes'
+        return math.flatten[F.prelu[reshape[x1, 2, 3, 4], reshape[x2, 3]]]
+    if name eq 'prelu_channels_of_four_axes'
+        return math.flatten[F.prelu[reshape[x1, 2, 3, 2, 2], reshape[x2, 3]]]
+    if name eq 'prelu_one_slope'
+        return math.flatten[F.prelu[reshape[x1, 2, 3, 4], reshape[x2, 1]]]
     halt['no case `name`']
 
 --- a case's value summed with the weights, which grad differentiates

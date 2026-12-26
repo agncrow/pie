@@ -104,6 +104,8 @@ fn tanhshrink[x]
 
 --- softshrink[x]: x − lambd above lambd, x + lambd below −lambd, 0 between
 fn softshrink[x, lambd = 0.5]
+    if not (lambd gte 0.0)
+        halt['softshrink: lambda must be greater or equal to 0, but found to be `lambd`']
     return where[x gt lambd, x - lambd, where[x lt -lambd, x + lambd, _zeros_like[x]]]
 
 --- hardshrink[x]: x outside [−lambd, lambd], 0 within
@@ -126,19 +128,18 @@ fn hardswish[x]
     return where[low, x * 0.0, where[high, x * 6.0 / 6.0, x .* (x + 3.0) / 6.0]]
 
 --- prelu[x, weight]: x where it is positive, weight · x elsewhere: one
---- weight, or one per channel (axis 1 of x)
+--- weight, or one per channel (axis 1 of x; a vector is one channel)
 fn prelu[x, weight]
     s = x.shape
-    if len[math.flatten[weight]] eq 1 or len[s] lt 2
-        return where[x gt 0.0, x, x .* weight]
-    dims = []
-    for i in range[len[s]]
-        d = 1
-        if i eq 1
-            d = s[1]
-        dims = push[dims, d]
-    per = shapes.laid[math.flatten[weight], dims]
-    return where[x gt 0.0, x, x .* per]
+    given = math.flatten[weight]
+    if len[given] eq 1
+        return where[x gt 0.0, x, x * given[0]]
+    channels = 1
+    if len[s] gt 1
+        channels = s[1]
+    if len[given] ne channels
+        halt['prelu: `len[given]` weights, and x `str[s]` has `channels` channels']
+    return where[x gt 0.0, x, x .* shapes.laid[given, _channels[channels, len[s]]]]
 
 --- narrow[x, dim, start, length]: the `length` items of axis `dim` from
 --- `start`, as PyTorch's narrow (a view there, the numbers read here; the
@@ -316,6 +317,11 @@ fn bilinear[x1, x2, w, b = 0.0]
     outs = w.shape[0]
     in1 = w.shape[1]
     in2 = w.shape[2]
+    s1 = x1.shape
+    s2 = x2.shape
+    k = len[s1] - 1
+    if len[s2] ne k + 1 or s1[k] ne in1 or s2[k] ne in2 or not (slice[s1, 0, k] eq slice[s2, 0, k])
+        halt['bilinear: x1 `str[s1]` and x2 `str[s2]` are not rows of `in1` and of `in2`, as many of one as of the other']
     n = len[math.flatten[x1]] / in1
     a = reshape[x1, n, in1]
     c = reshape[x2, n, in2]
@@ -327,12 +333,16 @@ fn bilinear[x1, x2, w, b = 0.0]
         y = concat[y, reshape[sum[(a * wk) .* c, 1], n, 1], axis = 1]
     return y + b
 
---- embedding[ids, w]: the rows of w at the ids (whole numbers), laid like
---- the ids with the row's width last
+--- embedding[ids, w]: the rows of w at the ids (whole numbers from 0), laid
+--- like the ids with the row's width last
 fn embedding[ids, w]
     dim = w.shape[1]
-    n = len[math.flatten[ids]]
-    first = reshape[math.flatten[ids], n, 1] * float[dim]
+    at = math.flatten[ids]
+    n = len[at]
+    if n gt 0
+        if not (min[at] gte 0.0 and max[at] lt float[len[w]] and sum[abs[at - floor[at]]] eq 0.0)
+            halt['embedding: an id is a whole number from 0 to `len[w] - 1`, a row of the weight, and these run from `min[at]` to `max[at]`']
+    first = reshape[at, n, 1] * float[dim]
     cols = reshape[tensor[range[dim]], 1, dim]
     return shapes.laid[math.flatten[w[first + cols]], push[ids.shape, dim]]
 

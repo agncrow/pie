@@ -194,6 +194,25 @@ case('cosine_similarity_vectors', lambda x, y: F.cosine_similarity(x, y, 0), ['v
 case('cosine_similarity_of_one', lambda x, y: F.cosine_similarity(x, y), ['row34', 'other4'])
 case('cosine_similarity_of_a_column', lambda x, y: F.cosine_similarity(x, y), ['row34', 'column3'])
 
+# a slope for each channel of three axes and more, and one for all
+given('x234', 2, 3, 4)
+given('x2322', 2, 3, 2, 2)
+given('slope3', 3)
+given('slope1', 1)
+case('prelu_channels_of_three_axes', lambda x, w: F.prelu(x, w), ['x234', 'slope3'])
+case('prelu_channels_of_four_axes', lambda x, w: F.prelu(x, w), ['x2322', 'slope3'])
+case('prelu_one_slope', lambda x, w: F.prelu(x, w), ['x234', 'slope1'])
+refusal('prelu_vector', 'F.prelu[math.ones[4], math.ones[4]]', 'prelu: 4 weights, and x [4] has 1 channels', lambda: F.prelu(torch.ones(4), torch.ones(4)))
+refusal('prelu_channels', 'F.prelu[math.ones[2, 3, 4], math.ones[4]]', 'prelu: 4 weights, and x [2, 3, 4] has 3 channels', lambda: F.prelu(torch.ones(2, 3, 4), torch.ones(4)))
+refusal('softshrink_below', 'F.softshrink[math.ones[4], -1.0]', 'softshrink: lambda must be greater or equal to 0, but found to be -1', lambda: F.softshrink(torch.ones(4), -1.0))
+
+# ids that are no row, and bilinear's rows of another batch or width
+refusal('embedding_below', 'F.embedding[tensor[[1.0, -1.0]], math.ones[4, 2]]', 'embedding: an id is a whole number from 0 to 3, a row of the weight, and these run from -1 to 1', lambda: F.embedding(torch.tensor([1, -1]), torch.ones(4, 2)))
+refusal('embedding_past', 'F.embedding[tensor[[1.0, 4.0]], math.ones[4, 2]]', 'embedding: an id is a whole number from 0 to 3', lambda: F.embedding(torch.tensor([1, 4]), torch.ones(4, 2)))
+refusal('embedding_between', 'F.embedding[tensor[[1.5]], math.ones[4, 2]]', 'embedding: an id is a whole number from 0 to 3', lambda: F.embedding(torch.tensor([1.5]), torch.ones(4, 2)))
+refusal('bilinear_batch', 'F.bilinear[math.ones[2, 3], math.ones[3, 4], math.ones[5, 3, 4]]', 'bilinear: x1 [2, 3] and x2 [3, 4] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(2, 3), torch.ones(3, 4), torch.ones(5, 3, 4)))
+refusal('bilinear_width', 'F.bilinear[math.ones[4, 3], math.ones[2, 8], math.ones[5, 3, 4]]', 'bilinear: x1 [4, 3] and x2 [2, 8] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(4, 3), torch.ones(2, 8), torch.ones(5, 3, 4)))
+
 rows = []
 for name, fn, names, wrt, within in cases:
     leaves = [inputs[n].clone().requires_grad_(k < wrt) for k, n in enumerate(names)]
