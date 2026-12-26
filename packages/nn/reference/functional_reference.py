@@ -213,6 +213,22 @@ refusal('embedding_between', 'F.embedding[tensor[[1.5]], math.ones[4, 2]]', 'emb
 refusal('bilinear_batch', 'F.bilinear[math.ones[2, 3], math.ones[3, 4], math.ones[5, 3, 4]]', 'bilinear: x1 [2, 3] and x2 [3, 4] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(2, 3), torch.ones(3, 4), torch.ones(5, 3, 4)))
 refusal('bilinear_width', 'F.bilinear[math.ones[4, 3], math.ones[2, 8], math.ones[5, 3, 4]]', 'bilinear: x1 [4, 3] and x2 [2, 8] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(4, 3), torch.ones(2, 8), torch.ones(5, 3, 4)))
 
+# windows of options that make none
+line, taps, plane = torch.ones(1, 1, 6), torch.ones(1, 1, 3), torch.ones(1, 1, 5, 5)
+got = ': kernel_size, stride and dilation are 1 or more, and got '
+refusal('conv1d_stride', 'F.conv1d[math.ones[1, 1, 6], math.ones[1, 1, 3], stride = 0]', 'conv1d' + got + '3, 0 and 1', lambda: F.conv1d(line, taps, stride=0))
+refusal('conv1d_dilation', 'F.conv1d[math.ones[1, 1, 6], math.ones[1, 1, 3], dilation = 0]', 'conv1d' + got + '3, 1 and 0', lambda: F.conv1d(line, taps, dilation=0))
+refusal('conv2d_dilation_back', 'F.conv2d[math.ones[1, 1, 5, 5], math.ones[1, 1, 3, 3], dilation = [1, -1]]', 'conv2d' + got + '3, 1 and -1', lambda: F.conv2d(plane, torch.ones(1, 1, 3, 3), dilation=(1, -1)))
+refusal('conv_transpose1d_stride', 'F.conv_transpose1d[math.ones[1, 1, 6], math.ones[1, 1, 3], stride = 0]', 'conv_transpose1d' + got + '3, 0 and 1', lambda: F.conv_transpose1d(line, taps, stride=0))
+refusal('conv_transpose1d_dilation', 'F.conv_transpose1d[math.ones[1, 1, 6], math.ones[1, 1, 3], dilation = 0]', 'conv_transpose1d' + got + '3, 1 and 0', lambda: F.conv_transpose1d(line, taps, dilation=0))
+refusal('conv_transpose1d_padding', 'F.conv_transpose1d[math.ones[1, 1, 6], math.ones[1, 1, 3], padding = -1]', 'conv_transpose1d: negative padding and output_padding are not supported', lambda: F.conv_transpose1d(line, taps, padding=-1))
+refusal('conv_transpose2d_output_padding', 'F.conv_transpose2d[math.ones[1, 1, 5, 5], math.ones[1, 1, 3, 3], stride = 2, output_padding = -1]', 'conv_transpose2d: negative padding and output_padding are not supported', lambda: F.conv_transpose2d(plane, torch.ones(1, 1, 3, 3), stride=2, output_padding=-1))
+refusal('unfold_stride', 'F.unfold[math.ones[1, 1, 5, 5], 2, stride = -1]', 'unfold' + got + '2, -1 and 1', lambda: F.unfold(plane, 2, stride=-1))
+refusal('unfold_dilation', 'F.unfold[math.ones[1, 1, 5, 5], 2, dilation = 0]', 'unfold' + got + '2, 1 and 0', lambda: F.unfold(plane, 2, dilation=0))
+refusal('unfold_padding', 'F.unfold[math.ones[1, 1, 5, 5], 2, padding = -1]', 'unfold: negative padding is not supported', lambda: F.unfold(plane, 2, padding=-1))
+refusal('unfold_kernel', 'F.unfold[math.ones[1, 1, 5, 5], 0]', 'unfold' + got + '0, 1 and 1', lambda: F.unfold(plane, 0))
+refusal('fold_padding', 'F.fold[math.ones[1, 4, 4], 5, 2, padding = -1]', 'fold: negative padding is not supported', lambda: F.fold(torch.ones(1, 4, 4), 5, 2, padding=-1))
+
 rows = []
 for name, fn, names, wrt, within in cases:
     leaves = [inputs[n].clone().requires_grad_(k < wrt) for k, n in enumerate(names)]

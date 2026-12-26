@@ -138,10 +138,16 @@ fn padding[given, d, kernel, dilation, stride, what]
 
 --- outs[sizes, kernel, stride, pads, dilation, what]: the output's sizes
 --- of windows over `sizes`: ⌊(s + low + high − dilation·(k − 1) − 1) /
---- stride⌋ + 1 along each axis
+--- stride⌋ + 1 along each axis. Options that make no windows — a stride of
+--- 0 or back, taps that fall on one another, padding taken away — stop
+--- here, whatever layer has them
 fn outs[sizes, kernel, stride, pads, dilation, what]
     out = []
     for j in range[len[sizes]]
+        if kernel[j] lt 1 or stride[j] lt 1 or dilation[j] lt 1
+            halt['`what`: kernel_size, stride and dilation are 1 or more, and got `kernel[j]`, `stride[j]` and `dilation[j]`']
+        if pads.low[j] lt 0 or pads.high[j] lt 0
+            halt['`what`: negative padding is not supported']
         reach = sizes[j] + pads.low[j] + pads.high[j] - dilation[j] * (kernel[j] - 1) - 1
         if reach lt 0
             halt['`what`: the kernel (`kernel[j]` taps, dilated `dilation[j]`) is larger than the input padded (`sizes[j] + pads.low[j] + pads.high[j]`) along axis `j`']

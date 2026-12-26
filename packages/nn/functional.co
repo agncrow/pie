@@ -910,6 +910,10 @@ fn _conv_transposed[x, w, b, d, stride, padding, output_padding, groups, dilatio
 fn transposed_sizes[sizes, kernel, stride, padding, output_padding, dilation, what]
     out = []
     for j in range[len[sizes]]
+        if kernel[j] lt 1 or stride[j] lt 1 or dilation[j] lt 1
+            halt['`what`: kernel_size, stride and dilation are 1 or more, and got `kernel[j]`, `stride[j]` and `dilation[j]`']
+        if padding[j] lt 0 or output_padding[j] lt 0
+            halt['`what`: negative padding and output_padding are not supported']
         if output_padding[j] gte stride[j] and output_padding[j] gte dilation[j]
             halt['`what`: output padding must be smaller than either stride or dilation, but got output_padding=`output_padding[j]`, stride=`stride[j]` and dilation=`dilation[j]`']
         s = (sizes[j] - 1) * stride[j] - 2 * padding[j] + dilation[j] * (kernel[j] - 1) + output_padding[j] + 1
