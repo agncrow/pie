@@ -43,6 +43,33 @@ fn manual_seed[seed]
 fn default_generator[]
     return manual_seed[67280421310721]
 
+--- why there is no such draw, '' where there is one: fewer numbers than
+--- none, or a distribution that is none, each as torch refuses it (`a` and
+--- `b` are the draw's own two numbers)
+fn _no_draw[kind, n, a, b]
+    if n lt 0
+        return 'Trying to create tensor with negative dimension `n`: [`n`]'
+    if kind eq 'uniform'
+        if not (abs[a] lt inf and abs[b] lt inf)
+            return 'uniform_ draws between two numbers, but found from=`a` and to=`b`'
+        if a gt b
+            return 'uniform_ expects to return a [from, to) range, but found from=`a` > to=`b`'
+        if not (b - a lt inf)
+            return 'uniform_ expects to-from to be a number, but found to=`b` and from=`a`'
+    if kind eq 'normal' and not (b gte 0.0)
+        return 'normal expects std >= 0.0, but found std `b`'
+    if kind eq 'bernoulli' and not (a gte 0.0 and a lte 1.0)
+        return 'bernoulli_ expects p to be in [0, 1], but got p=`a`'
+    if kind eq 'exponential' and not (a gt 0.0)
+        return 'exponential_ expects lambda > 0.0, but found lambda=`a`'
+    return ''
+
+--- the draw stopped where there is none such
+fn _drawable[kind, n, a, b]
+    why = _no_draw[kind, n, a, b]
+    if why ne ''
+        halt[why]
+
 --- the next 624 words, as MT19937 twists them
 fn _twisted[given]
     w = given
@@ -92,8 +119,10 @@ fn _units[g, n]
     return Units[out, drawn.generator]
 
 --- randperm[g, n]: 0 to n − 1 in torch.randperm's order (a swap of each
---- place with one at or after it, by a word each)
+--- place with one at or after it, by a word each; from 214,748,364 numbers
+--- up torch walks another way, which this does not)
 fn randperm[g, n]
+    _drawable['randperm', n, 0.0, 0.0]
     order = []
     for i in range[n]
         order = push[order, i]
@@ -109,12 +138,14 @@ fn randperm[g, n]
     return Ints[order, drawn.generator]
 
 --- randint[g, low, high, n]: n ints in [low, high), torch.randint's: a
---- word each where the range is below 2^32, a 64-bit word past it
+--- word each where the range holds fewer than 2^28 ints, a 64-bit word
+--- each from there up (a word's remainder would favour the low ints)
 fn randint[g, low, high, n]
+    _drawable['randint', n, 0.0, 0.0]
     span = high - low
     if span lt 1
         halt['random_ expects \'from\' to be less than \'to\', but got from=`low` >= to=`high`']
-    if span lt 4294967296
+    if span lt 268435456
         drawn = words[g, n]
         out = []
         for x in drawn.values
@@ -140,6 +171,7 @@ fn random_int64[g]
 --- PyTorch's compiled kernel fuses them); `uniform[g, n]` is torch.rand's
 --- n numbers (`rand` is Crow's own builtin)
 fn uniform[g, n, a = 0.0, b = 1.0]
+    _drawable['uniform', n, float[a], float[b]]
     drawn = _units[g, n]
     out = []
     for u in drawn.values
@@ -153,6 +185,7 @@ fn uniform[g, n, a = 0.0, b = 1.0]
 --- fewer one at a time, each pair's second number held in the generator
 --- for the next
 fn normal[g, n, mu = 0.0, sigma = 1.0]
+    _drawable['normal', n, float[mu], float[sigma]]
     if n gte 16
         return _filled[g, n, mu, sigma]
     if n lt 1
@@ -213,6 +246,7 @@ fn _sixteen[given, at, mu, sigma]
 --- bernoulli[g, n, p]: n draws of 1 with probability p, else 0
 --- (bernoulli_(p) of float64: a uniform below p)
 fn bernoulli[g, n, p = 0.5]
+    _drawable['bernoulli', n, float[p], 0.0]
     drawn = _units[g, n]
     out = []
     for u in drawn.values
@@ -222,27 +256,46 @@ fn bernoulli[g, n, p = 0.5]
             out = push[out, 0.0]
     return Floats[m.tensor[out], drawn.generator]
 
---- exponential[g, n, lambd]: n draws of rate lambd (exponential_ of
---- float64: −1/λ · log1p(−u))
+--- exponential[g, n, lambd]: n draws of rate lambd, above 0
+--- (exponential_ of float64: −1/λ · log1p(−u))
 fn exponential[g, n, lambd = 1.0]
+    _drawable['exponential', n, float[lambd], 0.0]
     drawn = _units[g, n]
     out = []
     for u in drawn.values
         out = push[out, -1.0 / lambd * m.log1p[-u]]
     return Floats[m.tensor[out], drawn.generator]
 
+--- why no n classes are drawn by the weights, '' where they are: `dims`
+--- the shape the weights came in, `w` the weights in a row
+fn _no_classes[dims, w, n, replacement]
+    if len[dims] gt 2 or (len[dims] eq 2 and dims[0] ne 1)
+        return 'multinomial draws by one vector of weights, and this tensor is `dims`: hand it a row at a time'
+    if n lt 1
+        return 'cannot sample n_sample <= 0 samples'
+    if len[w] lt 1
+        return 'cannot sample from an empty probability distribution'
+    if not replacement and n gt len[w]
+        return 'cannot sample n_sample > prob_dist.size(-1) samples without replacement'
+    if not (m.min[w] gte 0.0 and m.max[w] lt inf)
+        return 'invalid multinomial distribution: a weight is a number of 0 or more, and one here is below 0, infinite or NaN'
+    if m.sum[w] eq 0.0
+        return 'invalid multinomial distribution (sum of probabilities <= 0)'
+    return ''
+
 --- multinomial[g, weights, n, replacement]: n classes drawn by their
 --- weights (torch.multinomial of a vector): with replacement, a uniform
 --- each placed in the weights' cumulative sums, each divided by the
 --- total, the last held at 1; without (or for one draw), the weights over
---- exponential draws, the n largest, largest first
+--- exponential draws, the n largest, largest first. A matrix, whose every
+--- row torch draws by, is refused: hand it a row at a time, each with the
+--- generator past the last
 fn multinomial[g, weights, n, replacement = false]
     w = m.flatten[weights]
     k = len[w]
-    if k lt 1
-        halt['cannot sample from an empty probability distribution']
-    if not replacement and n gt k
-        halt['cannot sample n_sample > prob_dist.size(-1) samples without replacement']
+    why = _no_classes[m.tensor[weights].shape, w, n, replacement]
+    if why ne ''
+        halt[why]
     if replacement and n ne 1
         total = 0.0
         sums = []

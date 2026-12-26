@@ -85,7 +85,7 @@ def randperm(g, n):
 
 def randint(g, low, high, n):
     span = high - low
-    if span < 2 ** 32:
+    if span < 2 ** 28:
         return [g.u32() % span + low for _ in range(n)]
     return [g.u64() % span + low for _ in range(n)]
 
@@ -217,6 +217,13 @@ hold_ints('randint_7_0_10', randint(MT(7), 0, 10, 20), torch.randint(0, 10, (20,
 hold_ints('randint_8_m3_4', randint(MT(8), -3, 4, 2000), torch.randint(-3, 4, (2000,), generator=gen(8)).tolist())
 hold_ints('randint_17_wide', randint(MT(17), -5, 2 ** 40, 6), torch.randint(-5, 2 ** 40, (6,), generator=gen(17)).tolist())
 hold_ints('randint_17_2_32', randint(MT(17), 3, 2 ** 32 + 3, 6), torch.randint(3, 2 ** 32 + 3, (6,), generator=gen(17)).tolist())
+# a 64-bit word an int from 2^28 up, and the generator past it: the last
+# int is of a small range, drawn after
+for span in [2 ** 28 - 1, 2 ** 28, 2 ** 31, 2 ** 32 - 1]:
+    m = MT(21)
+    t = gen(21)
+    hold_ints('randint_21_%d' % span, randint(m, -5, span - 5, 6) + randint(m, 0, 1000, 1),
+              torch.randint(-5, span - 5, (6,), generator=t).tolist() + torch.randint(0, 1000, (1,), generator=t).tolist())
 m = MT(7)
 t = gen(7)
 hold_ints('random_int64_7', [random_int64(m) for _ in range(3)],
