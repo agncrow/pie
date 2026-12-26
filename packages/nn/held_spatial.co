@@ -1,14 +1,15 @@
 --- nn's convolutions, poolings, paddings, resamplings and recurrent
---- layers held to PyTorch in float64 (reference/spatial_reference.py,
---- torch 2.8). Each case of reference/expected/sp_cases.csv is one of
---- PyTorch's functions applied to fixed inputs (reference/data/
---- sp_inputs.csv), or one of its modules made from torch.manual_seed and
---- run; its row is the numbers of the value, then the gradient of the sum
---- of the value times fixed weights with respect to each input. A layer's
---- row starts with the parameters torch drew, which pie draws from a torch
---- generator seeded alike — the same numbers, exactly — and their gradient
---- comes after the value's numbers. Every number agrees to 1e-12, relative
---- above 1 and absolute below, unless the reference says why.
+--- layers, and the activations as layers, held to PyTorch in float64
+--- (reference/spatial_reference.py, torch 2.8). Each case of
+--- reference/expected/sp_cases.csv is one of PyTorch's functions applied
+--- to fixed inputs (reference/data/sp_inputs.csv), or one of its modules
+--- made from torch.manual_seed and run; its row is the numbers of the
+--- value, then the gradient of the sum of the value times fixed weights
+--- with respect to each input. A layer's row starts with the parameters
+--- torch drew, which pie draws from a torch generator seeded alike — the
+--- same numbers, exactly — and their gradient comes after the value's
+--- numbers. Every number agrees to 1e-12, relative above 1 and absolute
+--- below, unless the reference says why.
 use math, frame
 use nn
 use rng
@@ -101,10 +102,14 @@ fn applied[name, d, x1, x2, x3, x4, x5, x6, x7]
         return math.flatten[F.adaptive_max_pool1d[a, 4]]
     if name eq 'adaptive_max_pool2d'
         return math.flatten[F.adaptive_max_pool2d[a, [3, 4]]]
+    if name eq 'adaptive_max_pool3d'
+        return math.flatten[F.adaptive_max_pool3d[a, [3, 2, 3]]]
     if name eq 'lp_pool1d'
         return math.flatten[F.lp_pool1d[a, 2.0, 3, stride = 2]]
     if name eq 'lp_pool2d'
         return math.flatten[F.lp_pool2d[a, 3.0, 2]]
+    if name eq 'lp_pool3d'
+        return math.flatten[F.lp_pool3d[a, 2.0, [2, 1, 2], stride = [2, 1, 1], ceil_mode = true]]
     if name eq 'pad_constant'
         return math.flatten[F.pad[a, [1, 2, 0, 1], value = 0.5]]
     if name eq 'pad_cut'
@@ -200,6 +205,88 @@ fn layer_of[name]
         return nn.sequential[[nn.reflection_pad2d[[1, 0, 2, 1]], nn.conv2d[3, 8, 3], nn.pixel_shuffle[2], nn.adaptive_avg_pool2d[[3, 4]], nn.upsample[scale_factor = 2.0, mode = 'bilinear'], nn.zero_pad2d[1], nn.avg_pool2d[2], nn.unflatten[1, [1, 2]]]]
     if name eq 'Sequence'
         return nn.sequential[[nn.conv1d[2, 4, 3], nn.lp_pool1d[2, 2], nn.upsample[scale_factor = 1.5, mode = 'linear'], nn.avg_pool1d[3, stride = 1, padding = 1, count_include_pad = false], nn.constant_pad1d[[1, 2], 0.25], nn.conv_transpose1d[4, 2, 2, stride = 2], nn.adaptive_max_pool1d[5]]]
+    if name eq 'MaxPool1d'
+        return nn.max_pool1d[3, stride = 2, padding = 1, dilation = 2, ceil_mode = true]
+    if name eq 'MaxPool3d'
+        return nn.max_pool3d[[2, 3, 2], stride = [1, 2, 2], padding = [1, 1, 0]]
+    if name eq 'AvgPool3d'
+        return nn.avg_pool3d[[2, 3, 2], stride = 2, padding = [1, 1, 0], ceil_mode = true, divisor_override = 5]
+    if name eq 'LPPool2d'
+        return nn.lp_pool2d[3.0, [2, 3], stride = [2, 1]]
+    if name eq 'LPPool3d'
+        return nn.lp_pool3d[2.0, 2, stride = 1]
+    if name eq 'AdaptiveAvgPool1d'
+        return nn.adaptive_avg_pool1d[5]
+    if name eq 'AdaptiveAvgPool3d'
+        return nn.adaptive_avg_pool3d[[2, 3, 3]]
+    if name eq 'AdaptiveMaxPool2d'
+        return nn.adaptive_max_pool2d[[3, 4]]
+    if name eq 'AdaptiveMaxPool3d'
+        return nn.adaptive_max_pool3d[[3, 2, 3]]
+    if name eq 'ZeroPad1d'
+        return nn.zero_pad1d[[2, 1]]
+    if name eq 'ZeroPad3d'
+        return nn.zero_pad3d[[1, 0, 2, 1, 0, 1]]
+    if name eq 'ConstantPad2d'
+        return nn.constant_pad2d[[1, 2, 0, 1], -0.75]
+    if name eq 'ConstantPad3d'
+        return nn.constant_pad3d[[1, 0, 0, 2, 1, 1], 1.5]
+    if name eq 'ReflectionPad1d'
+        return nn.reflection_pad1d[[3, 1]]
+    if name eq 'ReflectionPad3d'
+        return nn.reflection_pad3d[[1, 2, 2, 1, 1, 2]]
+    if name eq 'ReplicationPad1d'
+        return nn.replication_pad1d[[1, 3]]
+    if name eq 'ReplicationPad2d'
+        return nn.replication_pad2d[[2, 1, 3, 0]]
+    if name eq 'ReplicationPad3d'
+        return nn.replication_pad3d[[1, 2, 0, 1, 2, 0]]
+    if name eq 'CircularPad1d'
+        return nn.circular_pad1d[[2, 3]]
+    if name eq 'CircularPad2d'
+        return nn.circular_pad2d[[1, 2, 2, 1]]
+    if name eq 'CircularPad3d'
+        return nn.circular_pad3d[[1, 2, 0, 3, 2, 1]]
+    if name eq 'ConvTranspose3d'
+        return nn.conv_transpose3d[2, 3, 2, stride = [2, 1, 2], padding = [1, 0, 1], output_padding = [1, 0, 0]]
+    if name eq 'PixelUnshuffle'
+        return nn.pixel_unshuffle[2]
+    if name eq 'ChannelShuffle'
+        return nn.channel_shuffle[3]
+    if name eq 'UpsamplingNearest2d'
+        return nn.upsampling_nearest2d[scale_factor = 2.0]
+    if name eq 'UpsamplingBilinear2d'
+        return nn.upsampling_bilinear2d[[7, 8]]
+    if name eq 'Identity'
+        return nn.identity[]
+    if name eq 'ReLU6'
+        return nn.relu6[]
+    if name eq 'SELU'
+        return nn.selu[]
+    if name eq 'CELU'
+        return nn.celu[0.75]
+    if name eq 'Sigmoid'
+        return nn.sigmoid[]
+    if name eq 'Softsign'
+        return nn.softsign[]
+    if name eq 'LogSigmoid'
+        return nn.logsigmoid[]
+    if name eq 'Tanhshrink'
+        return nn.tanhshrink[]
+    if name eq 'Softshrink'
+        return nn.softshrink[0.4]
+    if name eq 'Hardshrink'
+        return nn.hardshrink[0.9]
+    if name eq 'Hardsigmoid'
+        return nn.hardsigmoid[]
+    if name eq 'Hardswish'
+        return nn.hardswish[]
+    if name eq 'Threshold'
+        return nn.threshold[0.3, -2.0]
+    if name eq 'GLU'
+        return nn.glu[]
+    if name eq 'Softmin'
+        return nn.softmin[1]
     halt['no layer case `name`']
 
 fn recurrent_form[f]

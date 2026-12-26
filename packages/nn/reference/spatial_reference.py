@@ -1,5 +1,5 @@
-"""nn's convolutions, poolings, paddings, resamplings and recurrent layers
-held to PyTorch (torch 2.8, float64).
+"""nn's convolutions, poolings, paddings, resamplings and recurrent layers,
+and the activations as layers, held to PyTorch (torch 2.8, float64).
 
 Each functional case applies one of PyTorch's functions to fixed inputs;
 each layer case makes one of PyTorch's modules, or a Sequential of them,
@@ -112,6 +112,8 @@ given('x1s', 2, 2, 9)
 inputs['zh4'] = torch.zeros(1, 2, 4)
 inputs['zh5'] = torch.zeros(3, 5)
 inputs['zu4'] = torch.zeros(1, 4)
+# for the activations: on both sides of each one's bends
+given('xact', 3, 4, scale=2.5)
 
 cases = []
 
@@ -150,8 +152,10 @@ case('adaptive_avg_pool2d', lambda x: F.adaptive_avg_pool2d(x, (3, 4)), ['xp2'])
 case('adaptive_avg_pool3d', lambda x: F.adaptive_avg_pool3d(x, (2, 3, 3)), ['xp3'])
 case('adaptive_max_pool1d', lambda x: F.adaptive_max_pool1d(x, 4), ['x1d'])
 case('adaptive_max_pool2d', lambda x: F.adaptive_max_pool2d(x, (3, 4)), ['xp2'])
+case('adaptive_max_pool3d', lambda x: F.adaptive_max_pool3d(x, (3, 2, 3)), ['xp3'])
 case('lp_pool1d', lambda x: F.lp_pool1d(x, 2.0, 3, stride=2), ['xp1'])
 case('lp_pool2d', lambda x: F.lp_pool2d(x, 3.0, 2), ['xpos'])
+case('lp_pool3d', lambda x: F.lp_pool3d(x, 2.0, (2, 1, 2), stride=(2, 1, 1), ceil_mode=True), ['xp3'])
 # paddings: a negative width cuts
 case('pad_constant', lambda x: F.pad(x, (1, 2, 0, 1), value=0.5), ['xpad'])
 case('pad_cut', lambda x: F.pad(x, (-1, 1, 2, -1)), ['xpad'])
@@ -201,6 +205,52 @@ layer('GRUCell', lambda: nn.GRUCell(4, 5), ['xc', 'zh5'], 15)
 layer('CNN', lambda: nn.Sequential(nn.Conv2d(3, 4, 3, padding=1), nn.ReLU(), nn.MaxPool2d(2), nn.Flatten(), nn.Linear(4 * 2 * 3, 5)), ['xcnn'], 16)
 layer('Windows', lambda: nn.Sequential(nn.ReflectionPad2d((1, 0, 2, 1)), nn.Conv2d(3, 8, 3), nn.PixelShuffle(2), nn.AdaptiveAvgPool2d((3, 4)), nn.Upsample(scale_factor=2, mode='bilinear'), nn.ZeroPad2d(1), nn.AvgPool2d(2), nn.Unflatten(1, (1, 2))), ['x2d'], 17)
 layer('Sequence', lambda: nn.Sequential(nn.Conv1d(2, 4, 3), nn.LPPool1d(2, 2), nn.Upsample(scale_factor=1.5, mode='linear'), nn.AvgPool1d(3, stride=1, padding=1, count_include_pad=False), nn.ConstantPad1d((1, 2), 0.25), nn.ConvTranspose1d(4, 2, 2, stride=2), nn.AdaptiveMaxPool1d(5)), ['x1s'], 18)
+
+# each layer no case above makes, alone: Crow types only what a program
+# calls, so one that nothing calls is one nobody has checked
+layer('MaxPool1d', lambda: nn.MaxPool1d(3, stride=2, padding=1, dilation=2, ceil_mode=True), ['xp1'], 19)
+layer('MaxPool3d', lambda: nn.MaxPool3d((2, 3, 2), stride=(1, 2, 2), padding=(1, 1, 0)), ['xp3'], 20)
+layer('AvgPool3d', lambda: nn.AvgPool3d((2, 3, 2), stride=2, padding=(1, 1, 0), ceil_mode=True, divisor_override=5), ['xp3'], 21)
+layer('LPPool2d', lambda: nn.LPPool2d(3.0, (2, 3), stride=(2, 1)), ['xpos'], 22)
+layer('LPPool3d', lambda: nn.LPPool3d(2.0, 2, stride=1), ['xp3'], 23)
+layer('AdaptiveAvgPool1d', lambda: nn.AdaptiveAvgPool1d(5), ['xp1'], 24)
+layer('AdaptiveAvgPool3d', lambda: nn.AdaptiveAvgPool3d((2, 3, 3)), ['xp3'], 25)
+layer('AdaptiveMaxPool2d', lambda: nn.AdaptiveMaxPool2d((3, 4)), ['xp2'], 26)
+layer('AdaptiveMaxPool3d', lambda: nn.AdaptiveMaxPool3d((3, 2, 3)), ['xp3'], 27)
+layer('ZeroPad1d', lambda: nn.ZeroPad1d((2, 1)), ['xp1'], 28)
+layer('ZeroPad3d', lambda: nn.ZeroPad3d((1, 0, 2, 1, 0, 1)), ['xpad3'], 29)
+layer('ConstantPad2d', lambda: nn.ConstantPad2d((1, 2, 0, 1), -0.75), ['xpad'], 30)
+layer('ConstantPad3d', lambda: nn.ConstantPad3d((1, 0, 0, 2, 1, 1), 1.5), ['xpad3'], 31)
+layer('ReflectionPad1d', lambda: nn.ReflectionPad1d((3, 1)), ['xp1'], 32)
+layer('ReflectionPad3d', lambda: nn.ReflectionPad3d((1, 2, 2, 1, 1, 2)), ['xpad3'], 33)
+layer('ReplicationPad1d', lambda: nn.ReplicationPad1d((1, 3)), ['xp1'], 34)
+layer('ReplicationPad2d', lambda: nn.ReplicationPad2d((2, 1, 3, 0)), ['xpad'], 35)
+layer('ReplicationPad3d', lambda: nn.ReplicationPad3d((1, 2, 0, 1, 2, 0)), ['xpad3'], 36)
+layer('CircularPad1d', lambda: nn.CircularPad1d((2, 3)), ['xp1'], 37)
+layer('CircularPad2d', lambda: nn.CircularPad2d((1, 2, 2, 1)), ['xpad'], 38)
+layer('CircularPad3d', lambda: nn.CircularPad3d((1, 2, 0, 3, 2, 1)), ['xpad3'], 39)
+layer('ConvTranspose3d', lambda: nn.ConvTranspose3d(2, 3, 2, stride=(2, 1, 2), padding=(1, 0, 1), output_padding=(1, 0, 0)), ['xt3'], 40)
+layer('PixelUnshuffle', lambda: nn.PixelUnshuffle(2), ['xpu'], 41)
+layer('ChannelShuffle', lambda: nn.ChannelShuffle(3), ['xcs'], 42)
+layer('UpsamplingNearest2d', lambda: nn.UpsamplingNearest2d(scale_factor=2), ['xi2'], 43)
+layer('UpsamplingBilinear2d', lambda: nn.UpsamplingBilinear2d(size=(7, 8)), ['xi2'], 44)
+layer('Identity', lambda: nn.Identity(), ['xact'], 45)
+layer('ReLU6', lambda: nn.ReLU6(), ['xact'], 46)
+layer('SELU', lambda: nn.SELU(), ['xact'], 47)
+# (PyTorch's CPU backward rounds celu's alpha to float32, which 0.75 is as it
+# stands, and hardsigmoid's sixth, as reference.py says)
+layer('CELU', lambda: nn.CELU(0.75), ['xact'], 48)
+layer('Sigmoid', lambda: nn.Sigmoid(), ['xact'], 49)
+layer('Softsign', lambda: nn.Softsign(), ['xact'], 50)
+layer('LogSigmoid', lambda: nn.LogSigmoid(), ['xact'], 51)
+layer('Tanhshrink', lambda: nn.Tanhshrink(), ['xact'], 52)
+layer('Softshrink', lambda: nn.Softshrink(0.4), ['xact'], 53)
+layer('Hardshrink', lambda: nn.Hardshrink(0.9), ['xact'], 54)
+layer('Hardsigmoid', lambda: nn.Hardsigmoid(), ['xact'], 55, within=1e-7)
+layer('Hardswish', lambda: nn.Hardswish(), ['xact'], 56)
+layer('Threshold', lambda: nn.Threshold(0.3, -2.0), ['xact'], 57)
+layer('GLU', lambda: nn.GLU(), ['xact'], 58)
+layer('Softmin', lambda: nn.Softmin(dim=1), ['xact'], 59)
 
 
 def flat(value):
