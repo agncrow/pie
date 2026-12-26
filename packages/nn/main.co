@@ -1110,12 +1110,23 @@ fn _upsampled[layer, x]
 fn _matrix[theta, p]
     return m.reshape[_numbers[theta, p.at, p.dims[0] * p.dims[1]], p.dims[0], p.dims[1]]
 
---- vectors joined, one after another
+--- vectors joined, one after another: neighbours in pairs until one is
+--- left, so a number is copied once a round, not once for every vector
+--- after its own
 fn _joined[pieces]
-    out = m.zeros[0]
-    for p in pieces
-        out = concat[out, p]
-    return out
+    held = pieces
+    while len[held] gt 1
+        out = []
+        k = 0
+        while k + 1 lt len[held]
+            out = push[out, concat[held[k], held[k + 1]]]
+            k = k + 2
+        if k lt len[held]
+            out = push[out, held[k]]
+        held = out
+    if len[held] eq 0
+        return m.zeros[0]
+    return held[0]
 
 --- a recurrent layer run on the flat numbers `v` of x `dims` from the
 --- states h0 and c0 (flat, or a number every state starts at): its
@@ -1213,13 +1224,13 @@ fn _recurrence[layer, theta, v, dims, h0, c0, noise]
                         else
                             h = m.tanh[gh + gi]
                 walked = push[walked, m.flatten[h]]
-            ordered = m.zeros[0]
+            ordered = []
             for j in range[steps]
                 q = j
                 if dir eq 1
                     q = steps - 1 - j
-                ordered = concat[ordered, walked[q]]
-            made = push[made, m.reshape[ordered, steps * n, hout]]
+                ordered = push[ordered, walked[q]]
+            made = push[made, m.reshape[_joined[ordered], steps * n, hout]]
             last_h = push[last_h, m.flatten[h]]
             last_c = push[last_c, m.flatten[c]]
         seq = made[0]
@@ -2291,15 +2302,15 @@ fn state[model, theta]
 --- hold: a model read so runs nn.eval on a mean of 0 and a variance of 1
 --- until nn.tracked moves them
 fn from_state[model, given]
-    out = m.zeros[0]
+    pieces = []
     for p in named[model]
         if not (p.path in given)
             halt['no parameter `p.path` in the state given']
         why = _misfit[p, (m.zeros[1] + given[p.path]).shape]
         if why ne ''
             halt[why]
-        out = concat[out, m.flatten[given[p.path]]]
-    return out
+        pieces = push[pieces, m.flatten[given[p.path]]]
+    return _joined[pieces]
 
 --- training --------------------------------------------------------------------
 
