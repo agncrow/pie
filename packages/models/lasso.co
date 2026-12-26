@@ -47,23 +47,26 @@ fn fit[x, y, penalty, ratio, steps]
         middle[column[x, j]]
     centred = for j in range[k]
         column[x, j] - means[j]
+    power = for j in range[k]
+        sum[centred[j] .* centred[j]] / n
     ys = tensor[y]
     y_mean = mean[ys]
-    yc = ys - y_mean
     coef = zeros[k]
+    --- what the coefficients so far leave of the target, kept as they
+    --- change, so that a round reads each feature once
+    left = ys - y_mean
     for s in range[steps]
         for j in range[k]
-            --- the residual without feature j's share
-            partial = yc
-            for l in range[k]
-                if l ne j
-                    partial = partial - centred[l] * coef[l]
-            rho = sum[centred[j] .* partial] / n
-            z = sum[centred[j] .* centred[j]] / n + penalty * (1.0 - ratio)
+            held = coef[j]
+            --- against the residual without feature j's share
+            rho = sum[centred[j] .* left] / n + power[j] * held
+            z = power[j] + penalty * (1.0 - ratio)
+            next = 0.0
             if z gt 0.0
-                coef[j] = soft[rho, penalty * ratio] / z
-            else
-                coef[j] = 0.0
+                next = soft[rho, penalty * ratio] / z
+            if next ne held
+                left = left - centred[j] * (next - held)
+                coef[j] = next
     intercept = y_mean
     for j in range[k]
         intercept = intercept - coef[j] * means[j]
