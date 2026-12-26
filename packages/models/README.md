@@ -67,7 +67,11 @@ holds a target (or a class) for each.
 - `kmeans` takes the first `k` samples as its first centres and stops early
   when no sample changes centre.
 - `tree` splits on the feature and threshold that leave the least Gini
-  impurity, down to `depth` levels or a pure node.
+  impurity, the threshold midway between two samples' values, down to
+  `depth` levels or a pure node, as scikit-learn's
+  `DecisionTreeClassifier` does. Of splits that tie the first feature's is
+  taken (scikit-learn takes one by its own random order), and of classes
+  that tie in a leaf the smaller.
 - `mlp` has ReLU hidden units and a sigmoid output, and descends the mean
   binary cross-entropy with its gradient by `grad`, nothing written out;
   its weights start from `seed_n`.

@@ -1,17 +1,18 @@
 --- A decision tree for classes: each node splits the samples on the
 --- feature and threshold that leave the purest halves (the least Gini
 --- impurity), down to `depth` levels or a pure node; a leaf answers its
---- samples' most common class. `x` holds a row of features per sample, `y`
---- an int class for each.
+--- samples' most common class, the smaller on a tie. A threshold lies
+--- midway between two samples' values, as scikit-learn's does. Of splits
+--- that tie the first feature's is taken, at its lowest threshold
+--- (scikit-learn takes a feature by its own random order). `x` holds a
+--- row of features per sample, `y` an int class for each.
 use math
 
 struct Node [leaf, label, feature, threshold, left, right]
+struct Split [feature, threshold]
 
---- how mixed a set of classes is: 0 when all are one class
-fn gini[y]
-    n = len[y]
-    if n eq 0
-        return 0.0
+--- how many samples each class has
+fn counts_of[y]
     seen = map[]
     for c in y
         key = '`c`'
@@ -19,22 +20,28 @@ fn gini[y]
             seen[key] = seen[key] + 1
         else
             seen[key] = 1
+    return seen
+
+--- how mixed a set of classes is: 0 when all are one class
+fn gini[y]
+    n = len[y]
+    if n eq 0
+        return 0.0
+    seen = counts_of[y]
     out = 1.0
     for key in keys[seen]
-        share = seen[key] / n
+        share = float[seen[key]] / n
         out = out - share * share
     return out
 
---- the most common class
+--- the most common class, the smaller on a tie
 fn majority[y]
+    seen = counts_of[y]
     best = y[0]
     best_n = 0
     for c in y
-        count = 0
-        for d in y
-            if d eq c
-                count = count + 1
-        if count gt best_n
+        count = seen['`c`']
+        if count gt best_n or (count eq best_n and c lt best)
             best = c
             best_n = count
     return best
@@ -54,31 +61,70 @@ fn labels_of[y, idx]
         out = push[out, y[i]]
     return out
 
+--- the split that leaves the purest halves, or feature −1 when no feature
+--- tells the samples apart: each feature's values are walked in order, a
+--- sample at a time passing from the right half to the left, with a
+--- threshold wherever two values differ. The halves' Gini impurities
+--- weighed by their sizes are least where their squared class counts over
+--- their sizes add up to the most
+fn best_split[x, idx, here]
+    n = len[idx]
+    seen = counts_of[here]
+    names = keys[seen]
+    whole = values[seen]
+    place = map[names, range[len[names]]]
+    code = for c in here
+        place['`c`']
+    whole_squares = 0
+    for count in whole
+        whole_squares = whole_squares + count * count
+    best = Split[-1, 0.0]
+    best_top = 0
+    best_bottom = 1
+    for f in range[len[x[0]]]
+        vals = for i in idx
+            x[i][f]
+        order = argsort[vals]
+        left = for count in whole
+            0
+        right = whole
+        left_squares = 0
+        right_squares = whole_squares
+        for q in range[1, n]
+            c = code[order[q - 1]]
+            left_squares = left_squares + 2 * left[c] + 1
+            right_squares = right_squares - 2 * right[c] + 1
+            left[c] = left[c] + 1
+            right[c] = right[c] - 1
+            below = vals[order[q - 1]]
+            above = vals[order[q]]
+            if above gt below
+                --- the sum as a fraction of whole numbers, so that a tie
+                --- is a tie and no rounding picks between them
+                top = left_squares * (n - q) + right_squares * q
+                bottom = q * (n - q)
+                if best.feature lt 0 or top * best_bottom gt best_top * bottom
+                    --- midway, or the lower value where that rounds onto
+                    --- the upper one
+                    t = below / 2.0 + above / 2.0
+                    if not (t lt above)
+                        t = below
+                    best = Split[f, t]
+                    best_top = top
+                    best_bottom = bottom
+    return best
+
 fn grow[x, y, idx, depth]
     here = labels_of[y, idx]
     leaf = Node[true, majority[here], 0, 0.0, 0, 0]
     if depth eq 0 or gini[here] eq 0.0
         return leaf
-    best_score = gini[here]
-    best_feature = -1
-    best_threshold = 0.0
-    for f in range[len[x[0]]]
-        for i in idx
-            t = x[i][f]
-            left = labels_of[y, side[x, idx, f, t, true]]
-            right = labels_of[y, side[x, idx, f, t, false]]
-            if len[left] gt 0 and len[right] gt 0
-                n = len[idx]
-                score = gini[left] * len[left] / n + gini[right] * len[right] / n
-                if score lt best_score
-                    best_score = score
-                    best_feature = f
-                    best_threshold = t
-    if best_feature lt 0
+    s = best_split[x, idx, here]
+    if s.feature lt 0
         return leaf
-    l = grow[x, y, side[x, idx, best_feature, best_threshold, true], depth - 1]
-    r = grow[x, y, side[x, idx, best_feature, best_threshold, false], depth - 1]
-    return Node[false, 0, best_feature, best_threshold, l, r]
+    l = grow[x, y, side[x, idx, s.feature, s.threshold, true], depth - 1]
+    r = grow[x, y, side[x, idx, s.feature, s.threshold, false], depth - 1]
+    return Node[false, 0, s.feature, s.threshold, l, r]
 
 fn fit[x, y, depth]
     return grow[x, y, range[len[y]], depth]
@@ -102,3 +148,58 @@ test splits_on_the_telling_feature[]
     assert[classify[t, [3.8, 5.0]] eq 1]
     assert[gini[[1, 1, 1]] eq 0.0]
     assert[majority[[2, 1, 2, 3]] eq 2]
+    assert[majority[[3, 1, 3, 1]] eq 1]
+
+--- a set's impurity: a half where two classes share it evenly
+test measures_how_mixed_a_set_is[]
+    assert[gini[[0, 0, 1, 1]] eq 0.5]
+    assert[gini[[0, 0, 0, 1]] eq 0.375]
+    assert[abs[gini[[0, 1, 2]] - 0.6666666666666667] lt 0.000000000001]
+
+--- sixteen rows of three classes with noise, on which no split ties: the
+--- splits of scikit-learn 1.9.1's DecisionTreeClassifier at a depth of 3,
+--- and its classes for eight new samples
+test splits_as_scikit_learn_does[]
+    x = [[1.5, 0.0, 0.75], [9.25, 4.25, 5.25], [0.25, 7.75, 6.75], [7.5, 8.25, 5.5], [8.0, 5.75, 8.75], [5.0, 8.5, 4.5], [3.25, 6.0, 3.25], [9.25, 4.0, 9.0], [9.0, 9.0, 5.5], [8.75, 4.0, 2.0], [7.5, 2.75, 8.25], [9.0, 9.75, 2.5], [6.0, 2.25, 0.0], [9.0, 7.5, 1.75], [1.25, 1.5, 5.25], [7.5, 0.0, 6.75]]
+    y = [5, 2, 2, 2, 5, 2, -1, 2, 5, 2, -1, 2, -1, 2, 5, -1]
+    t = fit[x, y, 3]
+    assert[t.feature eq 1 and t.threshold eq 3.375]
+    assert[t.left.feature eq 0 and t.left.threshold eq 3.75]
+    assert[t.right.feature eq 2 and t.right.threshold eq 5.375]
+    assert[t.right.left.feature eq 0 and t.right.left.threshold eq 4.125]
+    assert[t.right.right.feature eq 0 and t.right.right.threshold eq 7.75]
+    new = [[4.5, 1.0, 7.25], [2.0, 6.5, 3.75], [2.5, 8.0, 2.75], [2.5, 9.75, 2.5], [8.5, 6.75, 8.25], [0.75, 0.25, 3.5], [8.75, 8.25, 1.75], [0.5, 8.75, 0.75]]
+    want = [-1, -1, -1, -1, 5, 5, 2, -1]
+    for i in range[8]
+        assert[classify[t, new[i]] eq want[i]]
+
+--- two noisy classes, neither end of them pure: the halves are purest cut
+--- in the middle, and a new sample goes with the nearer of the two values
+--- the threshold lies between
+test cuts_noisy_classes_in_the_middle[]
+    x = for i in range[10]
+        [float[i + 1]]
+    t = fit[x, [1, 0, 0, 0, 0, 1, 1, 1, 1, 0], 1]
+    assert[t.threshold eq 5.5]
+    assert[classify[t, [5.4]] eq 0]
+    assert[classify[t, [5.6]] eq 1]
+
+--- exclusive or: no first split gains anything, and one is made all the
+--- same, for the second tells the four apart
+test splits_before_anything_is_gained[]
+    x = [[0.0, 0.0], [0.0, 1.0], [1.0, 0.0], [1.0, 1.0]]
+    y = [0, 1, 1, 0]
+    t = fit[x, y, 2]
+    for i in range[4]
+        assert[classify[t, x[i]] eq y[i]]
+
+--- samples no feature tells apart: the smaller class on a tie, whichever
+--- comes first; and two neighbouring floats, whose midpoint rounds onto
+--- the upper one, are told apart still
+test keeps_to_the_edges[]
+    assert[classify[fit[[[1.0], [1.0]], [1, 0], 3], [1.0]] eq 0]
+    assert[classify[fit[[[1.0], [1.0]], [0, 1], 3], [1.0]] eq 0]
+    x = [[1.0000000000000002], [1.0000000000000004]]
+    t = fit[x, [0, 1], 2]
+    assert[classify[t, x[0]] eq 0]
+    assert[classify[t, x[1]] eq 1]
