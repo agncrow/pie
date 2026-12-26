@@ -145,6 +145,31 @@ fn ttest[x, y]
     p = betainc[df / (df + t * t), df / 2.0, 0.5]
     return map[t = t, p = p]
 
+--- the regularized gamma function's upper tail, 1 − P(a, x), whole: past
+--- the middle by its continued fraction (Lentz's way, Numerical Recipes'
+--- `gcf`), since 1 − P has lost a tail's digits — a p of 1e-20 had come out
+--- 0. P's own way on the near side, where nothing is lost
+fn _gamma_tail[a, x]
+    if x lt a + 1.0
+        return 1.0 - gammainc[a, x]
+    if x eq inf
+        return 0.0
+    b = x + 1.0 - a
+    c = inf
+    d = 1.0 / b
+    h = d
+    i = 0.0
+    step = 0.0
+    while abs[step - 1.0] gt 0.000000000000001
+        i = i + 1.0
+        an = i * (a - i)
+        b = b + 2.0
+        d = 1.0 / (an * d + b)
+        c = b + an / c
+        step = d * c
+        h = h * step
+    return exp[a * ln[x] - x - lgamma[a]] * h
+
 --- `chisq[observed, expected]`: the chi-square goodness of fit of two
 --- series of one length — `chi2` and its `p` with n − 1 degrees of freedom
 fn chisq[observed, expected]
@@ -162,9 +187,7 @@ fn chisq[observed, expected]
     for i in range[a]
         if ex[i] ne 0.0
             chi2 = chi2 + (o[i] - ex[i]) * (o[i] - ex[i]) / ex[i]
-    df = float[a - 1]
-    p = 1.0 - gammainc[df / 2.0, chi2 / 2.0]
-    return map[chi2 = chi2, p = p]
+    return map[chi2 = chi2, p = _gamma_tail[float[a - 1] / 2.0, chi2 / 2.0]]
 
 --- `anova[groups]`: one-way ANOVA of a list of two groups or more — `f`
 --- and its `p` from the F-distribution
@@ -193,8 +216,9 @@ fn anova[groups]
     if df_within lte 0.0 or within eq 0.0
         return map[f = inf, p = 0.0]
     f = (between / df_between) / (within / df_within)
-    z = df_between * f / (df_between * f + df_within)
-    p = 1.0 - betainc[z, df_between / 2.0, df_within / 2.0]
+    --- the tail itself, I_(1−z)(b, a), which 1 − I_z(a, b) had lost past
+    --- 1e-16
+    p = betainc[df_within / (df_between * f + df_within), df_within / 2.0, df_between / 2.0]
     return map[f = f, p = p]
 
 --- Kolmogorov's distribution: the asymptotic p of a scaled distance
@@ -342,3 +366,16 @@ test the_statistics_keep_their_laws[]
         z = zscore[xs * 10.0 + 3.0]
         assert[abs[mean[z]] lt 0.000000001 and abs[std[z] - 1.0] lt 0.000000001]
         assert[abs[linreg[xs, xs * 2.0 - 1.0].r2 - 1.0] lt 0.000000001]
+
+--- a p-value's tail is itself, not what 1 − P has left of it (0): scipy
+--- 1.18.1's `chisquare` and `f_oneway`, to a billionth of each p
+test the_tails_are_whole[]
+    c = chisq[[90.0, 10.0, 20.0], [40.0, 40.0, 40.0]]
+    assert[c.chi2 eq 95.0]
+    assert[abs[c.p / (2.3496983374528227 * 10.0 ^ -21.0) - 1.0] lt 0.000000001]
+    far = chisq[[50.0, 30.0, 20.0, 400.0], [125.0, 125.0, 125.0, 125.0]]
+    assert[abs[far.p / (2.4027059476984974 * 10.0 ^ -175.0) - 1.0] lt 0.000000001]
+    near = chisq[[10.0, 20.0, 30.0], [20.0, 20.0, 20.0]]
+    assert[abs[near.p - 0.006737946999085468] lt 0.000000000001]
+    a = anova[[[1.0, 2.0, 3.0, 2.0, 1.5], [100.0, 101.0, 102.0, 100.5, 101.5], [200.0, 201.0, 202.0, 203.0, 201.0]]]
+    assert[abs[a.p / (9.695276168755455 * 10.0 ^ -25.0) - 1.0] lt 0.000000001]
