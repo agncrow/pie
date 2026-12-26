@@ -776,6 +776,18 @@ fn _unfit[layer, dims]
         axes = len[layer.ints]
         if k lt axes or not (slice[dims, k - axes, k] eq layer.ints)
             return '`f`: given normalized_shape `str[layer.ints]`, the input ends in those axes, and this one is `shown`'
+    if f eq 'flatten' and shapes.axis_of[dims, layer.ints[0]] gt shapes.axis_of[dims, layer.ints[1]]
+        return 'flatten: start `layer.ints[0]` comes after end `layer.ints[1]` in `shown`'
+    if f eq 'unflatten'
+        sizes = slice[layer.ints, 1, len[layer.ints]]
+        inferred = 0
+        for d in sizes
+            if d eq -1
+                inferred = inferred + 1
+        if inferred gt 1
+            return 'unflatten: only one size can be -1 (what the others leave), and `str[sizes]` has `inferred`'
+    if f eq 'upsample' and layer.ints[0] gt 0 and layer.floats[0] ne 0.0
+        return 'upsample: only one of size or scale_factor should be defined'
     if k lt 2
         return ''
     --- (PyTorch reads the number of channels a norm was made with only
@@ -2363,3 +2375,17 @@ test a_layer_refuses_an_input_of_other_sizes[]
     _unfit[instance_norm[3], [2, 4, 3]] eq ''
     _unfit[instance_norm[4, affine = true], [4, 5]] eq ''
     _unfit[instance_norm[5, affine = true], [4, 5]] ne ''
+
+--- options PyTorch 2.8's modules refuse when they run: a flatten from an
+--- axis back to one before it, an unflatten with two sizes to infer, an
+--- upsample given a size and a scale
+test a_layer_refuses_options_that_say_two_things[]
+    _unfit[flatten[2, 1], [2, 3, 4]] eq 'flatten: start 2 comes after end 1 in [2, 3, 4]'
+    _unfit[flatten[-1, 0], [2, 3, 4]] ne ''
+    _unfit[flatten[1, 1], [2, 3, 4]] eq ''
+    _unfit[flatten[], [2, 3, 4]] eq ''
+    _unfit[unflatten[1, [-1, -1]], [2, 4]] ne ''
+    _unfit[unflatten[1, [2, -1]], [2, 4]] eq ''
+    _unfit[upsample[size = 3, scale_factor = 2.0], [1, 2, 6]] eq 'upsample: only one of size or scale_factor should be defined'
+    _unfit[upsample[size = 3], [1, 2, 6]] eq ''
+    _unfit[upsample[scale_factor = 2.0], [1, 2, 6]] eq ''
