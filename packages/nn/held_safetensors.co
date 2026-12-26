@@ -130,6 +130,32 @@ fn header_disagreements[]
             out = push[out, '`given.case[i]`: the library `given.library[i]` it, pie says "`why`"']
     return out
 
+--- a state saved to a file and read back: what differs from the bytes the
+--- library writes and from the state; the file is taken away again
+fn file_disagreements[]
+    path = 'packages/nn/reference/through_a_file.safetensors'
+    s = given_state[]
+    wrote = safetensors.save_file[s, path, 'F64', map[format = 'pt']]
+    if not wrote.ok
+        return ['the file could not be written: `wrote.reason`']
+    kept = digest[sys.file[path]]
+    back = safetensors.load_file[path]
+    gone = rm[path]
+    out = []
+    if not gone.ok
+        out = push[out, 'the file could not be removed: `gone.reason`']
+    if kept ne digest[file_of['f64']]
+        out = push[out, 'its bytes']
+    for name in keys[s]
+        if not (back[name].shape eq s[name].shape)
+            out = push[out, 'the shape of `name`']
+        if not same[math.flatten[back[name]], math.flatten[s[name]]]
+            out = push[out, 'the numbers of `name`']
+    nowhere = safetensors.save_file[s, 'packages/nn/no_such_folder/state.safetensors']
+    if nowhere.ok
+        out = push[out, 'a file in no folder']
+    return out
+
 --- how far the model torch saved, run in pie, is from torch's answer
 fn model_gap[]
     model = nn.sequential[[nn.linear[3, 4], nn.tanh[], nn.linear[4, 2]]]
@@ -176,6 +202,9 @@ test a_model_torch_saved_runs_in_pie_as_in_torch[]
     model = nn.sequential[[nn.linear[3, 4], nn.tanh[], nn.linear[4, 2]]]
     theta = nn.from_state[model, safetensors.load[file_of['model']]]
     digest[safetensors.save[nn.state[model, theta]]] eq digest[file_of['model']]
+
+test a_state_goes_through_a_file[]
+    file_disagreements[] eq []
 
 --- a state saved and loaded again is itself
 test a_saved_state_loads_as_itself[]
