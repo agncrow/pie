@@ -49,11 +49,19 @@ struct Pass [order, sampler, generator, process]
 --- past them
 struct Split [parts, generator]
 
+--- a sampler's seed is its own generator's, and -1 is none; any other
+--- negative seed is torch's, read as its 64 bits
 fn _sampler[kind, count, indices, weights, replacement, num_samples, seed]
     g = rng.default_generator[]
-    if seed gte 0
+    if seed ne -1
         g = rng.manual_seed[seed]
-    return Sampler[kind, count, indices, weights, replacement, num_samples, seed gte 0, g]
+    return Sampler[kind, count, indices, weights, replacement, num_samples, seed ne -1, g]
+
+--- why no sampler gives num_samples positions, '' where one does
+fn _samples_refused[num_samples]
+    if num_samples lt 1
+        return 'num_samples should be a positive integer value, but got num_samples=`num_samples`'
+    return ''
 
 --- sequential_sampler[count]: the positions in order (SequentialSampler)
 fn sequential_sampler[count]
@@ -62,13 +70,15 @@ fn sequential_sampler[count]
 --- random_sampler[count, replacement, num_samples, seed]: the positions
 --- in a random order (RandomSampler): a permutation of them, or
 --- num_samples of them, by whole permutations and a part of one; with
---- replacement, num_samples positions drawn alike (0 is all of them)
+--- replacement, num_samples positions drawn alike (0 is all of them;
+--- where there are none to draw, it is refused as PyTorch refuses it)
 fn random_sampler[count, replacement = false, num_samples = 0, seed = -1]
     n = num_samples
     if n eq 0
         n = count
-    if n lt 0
-        halt['num_samples should be a positive integer value, but got num_samples=`num_samples`']
+    why = _samples_refused[n]
+    if why ne ''
+        halt[why]
     return _sampler['random', count, [], m.zeros[0], replacement, n, seed]
 
 --- subset_random_sampler[indices, seed]: the positions given, in a random
@@ -80,16 +90,19 @@ fn subset_random_sampler[indices, seed = -1]
 --- num_samples positions drawn by their weights (WeightedRandomSampler,
 --- through torch.multinomial)
 fn weighted_random_sampler[weights, num_samples, replacement = true, seed = -1]
+    if len[weights.shape] ne 1
+        halt['weights should be a 1d sequence but given weights have shape `weights.shape`']
     w = m.flatten[weights] + 0.0
-    if num_samples lt 1
-        halt['num_samples should be a positive integer value, but got num_samples=`num_samples`']
+    why = _samples_refused[num_samples]
+    if why ne ''
+        halt[why]
     return _sampler['weighted', len[w], [], w, replacement, num_samples, seed]
 
 --- loader[count, batch_size, shuffle, drop_last, seed]: a DataLoader over
 --- `count` items: in order, or shuffled where `shuffle` says, in batches of
 --- batch_size, the last short one dropped where drop_last says; seed is
 --- the generator handed to it (`generator=torch.Generator().manual_seed(seed)`),
---- and without one it draws from the process's generator
+--- and without one (-1) it draws from the process's generator
 fn loader[count, batch_size = 1, shuffle = false, drop_last = false, seed = -1]
     if batch_size lt 1
         halt['batch_size should be a positive integer value, but got batch_size=`batch_size`']
@@ -97,9 +110,9 @@ fn loader[count, batch_size = 1, shuffle = false, drop_last = false, seed = -1]
     if shuffle
         s = random_sampler[count]
     g = rng.default_generator[]
-    if seed gte 0
+    if seed ne -1
         g = rng.manual_seed[seed]
-    return Loader[s, batch_size, drop_last, shuffle, seed gte 0, g, rng.default_generator[]]
+    return Loader[s, batch_size, drop_last, shuffle, seed ne -1, g, rng.default_generator[]]
 
 --- sampled[loader, sampler]: the loader drawing its positions from the
 --- sampler (DataLoader's `sampler=`, which shuffle cannot be beside)
@@ -253,8 +266,14 @@ fn _split_sizes[count, lengths]
             out[j] = out[j] + 1
         return out
     for x in lengths
+        if not _whole[float[x]]
+            halt['a split of `x` items: lengths are whole counts, or fractions summing to 1']
         out = push[out, int[x]]
     return out
+
+--- whether a length is a count
+fn _whole[x]
+    return x eq floor[x]
 
 --- through[positions, batch]: the positions of a subset a batch of it
 --- holds (Subset's indices read at the batch's)
@@ -266,7 +285,8 @@ fn through[positions, batch]
 
 --- rows[t, positions]: the items of t at the positions, along its first
 --- axis, laid as t is less that axis (default_collate of a
---- TensorDataset's items: a batch of t[i] for each position)
+--- TensorDataset's items: a batch of t[i] for each position, a negative
+--- one counted from the end; no positions are a batch of none)
 fn rows[t, positions]
     dims = t.shape
     per = 1
@@ -276,8 +296,20 @@ fn rows[t, positions]
         sizes = push[sizes, dims[k]]
     if per eq 1
         return shapes.laid[m.flatten[t[positions]], sizes]
+    if len[positions] eq 0
+        return shapes.laid[m.zeros[0], sizes]
     flat = m.flatten[t]
     pieces = []
     for i in positions
-        pieces = push[pieces, slice[flat, i * per, i * per + per]]
+        at = _place[i, dims[0]] * per
+        pieces = push[pieces, slice[flat, at, at + per]]
     return shapes.laid[m.flatten[m.stack[pieces]], sizes]
+
+--- where item i of n is
+fn _place[i, n]
+    at = i
+    if i lt 0
+        at = i + n
+    if at lt 0 or at gte n
+        halt['position `i` is out of range for `n` items']
+    return at

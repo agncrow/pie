@@ -2,12 +2,13 @@
 --- 2.8): each case's batches, from the seeds the case names, are the
 --- reference's — the positions in each epoch's order and the sizes of its
 --- batches — and the process's generator draws on as torch's does after
---- them.
+--- them. Its edges — negative seeds, positions from the end and none —
+--- are held to reference/training_reference.py's.
 use math, frame
-use rng, data
+use rng, data, shapes
 
-fn ints_of[name, got]
-    want = frame.load['packages/nn/reference/expected/rng_ints.csv']
+fn ints_of[name, got, file = 'rng_ints']
+    want = frame.load['packages/nn/reference/expected/`file`.csv']
     for i in range[len[want]]
         if str[want.case[i]] eq name
             if join[got, ' '] eq str[want.values[i]]
@@ -105,3 +106,50 @@ test rows_are_the_items_at_the_positions[]
     data.length[data.loader[10, batch_size = 4]] eq 3
     data.length[data.loader[10, batch_size = 4, drop_last = true]] eq 2
     data.through[[7, 8, 9], [2, 0]] eq [9, 7]
+
+--- a negative seed is torch's, read as its 64 bits; -1 alone is none
+test a_negative_seed_draws_as_torchs[]
+    ints_of['loader_seed_-5', epochs[data.loader[10, batch_size = 4, shuffle = true, seed = -5], 2].order, file = 'data_ints'] eq ''
+    ints_of['random_seed_-7', epochs[data.sampled[data.loader[10, batch_size = 4], data.random_sampler[10, seed = -7]], 2].order, file = 'data_ints'] eq ''
+    ints_of['subset_seed_-2', epochs[data.sampled[data.loader[10, batch_size = 4], data.subset_random_sampler[[5, 7, 9, 2], seed = -2]], 2].order, file = 'data_ints'] eq ''
+
+--- the whole numbers a cell of the reference lists, `-` where it has none
+fn numbers_of[cell]
+    out = []
+    if cell eq '-'
+        return out
+    for word in split[cell, ' ']
+        out = push[out, int[word]]
+    return out
+
+--- where rows is not torch's t[positions]
+fn rows_apart[]
+    out = []
+    want = frame.load['packages/nn/reference/expected/data_rows.csv']
+    for i in range[len[want]]
+        dims = numbers_of[str[want.dims[i]]]
+        count = 1
+        for d in dims
+            count = count * d
+        t = math.zeros[0]
+        if count gt 0
+            t = math.linspace[0, count - 1, count]
+        got = data.rows[shapes.laid[t, dims], numbers_of[str[want.positions[i]]]]
+        items = []
+        for v in math.flatten[got]
+            items = push[items, int[v]]
+        if got.shape ne numbers_of[str[want.laid[i]]] or items ne numbers_of[str[want.items[i]]]
+            out = push[out, '`dims` at `want.positions[i]`: `got.shape` `items`']
+    return out
+
+test rows_are_torchs_at_every_rank_from_the_end_and_none[]
+    rows_apart[] eq []
+
+--- what torch refuses: a sampler of no positions (a shuffled loader over
+--- no items), and a split's length that is no count
+test what_torch_refuses_is_refused[]
+    data._samples_refused[0] eq 'num_samples should be a positive integer value, but got num_samples=0'
+    data._samples_refused[-3] eq 'num_samples should be a positive integer value, but got num_samples=-3'
+    data._samples_refused[1] eq ''
+    data._whole[2.9] eq false
+    data._whole[3.0]
