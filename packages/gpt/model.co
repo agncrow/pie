@@ -26,11 +26,20 @@ struct Config [block_size, vocab_size, n_layer, n_head, n_embd, dropout, bias]
 
 --- config[…]: a configuration, its defaults GPT-2's (nanoGPT's)
 fn config[block_size = 1024, vocab_size = 50304, n_layer = 12, n_head = 12, n_embd = 768, dropout = 0.0, bias = true]
-    if n_embd % n_head ne 0
-        halt['n_embd `n_embd` is no multiple of n_head `n_head`']
-    if dropout lt 0.0 or dropout gt 1.0
-        halt['dropout probability has to be between 0 and 1, but got `dropout`']
+    why = _unmade[n_head, n_embd, dropout]
+    if why ne ''
+        halt[why]
     return Config[block_size, vocab_size, n_layer, n_head, n_embd, dropout, bias]
+
+--- why no model has these heads, this width and this dropout, or ''
+fn _unmade[n_head, n_embd, dropout]
+    if n_head lt 1 or n_embd lt 1
+        return 'n_head and n_embd are 1 or more, and they are `n_head` and `n_embd`'
+    if n_embd % n_head ne 0
+        return 'n_embd `n_embd` is no multiple of n_head `n_head`'
+    if not (dropout gte 0.0 and dropout lte 1.0)
+        return 'dropout probability has to be between 0 and 1, but got `dropout`'
+    return ''
 
 --- a GPT: its configuration and its layers, named as nanoGPT's modules
 struct GPT [config, layers]
@@ -210,17 +219,29 @@ fn logits[net, theta, idx, noise = -1.0]
 fn _lm_head[net, theta, rows]
     return F.linear[rows, nn.param[net.layers, theta, 'transformer.wte.weight']]
 
+--- why the model cannot run a theta of `count` numbers over ids of these
+--- sizes, or ''
+fn _unfit[net, count, dims]
+    if len[dims] ne 2
+        return 'idx is a batch of sequences, [B, T], and has `len[dims]` axes'
+    if dims[0] lt 1 or dims[1] lt 1
+        return 'idx `str[dims]` holds no ids'
+    if dims[1] gt net.config.block_size
+        return 'Cannot forward sequence of length `dims[1]`, block size is only `net.config.block_size`'
+    if count ne nn.size[net.layers]
+        return 'theta holds `count` numbers, and this model has `nn.size[net.layers]`'
+    return ''
+
 --- the stream after ln_f, each position a row `[B · T, C]`, as nn's linear
 --- layers run
 fn _stream[net, theta, idx, noise]
     c = net.config
     d = idx.shape
-    if len[d] ne 2
-        halt['idx is a batch of sequences, [B, T], and has `len[d]` axes']
+    why = _unfit[net, len[theta], d]
+    if why ne ''
+        halt[why]
     b = d[0]
     t = d[1]
-    if t gt c.block_size
-        halt['Cannot forward sequence of length `t`, block size is only `c.block_size`']
     e = c.n_embd
     drops = _noise_read[net, b, t, noise]
     tr = nn.part[net.layers, 'transformer']
@@ -317,6 +338,8 @@ struct Generated [idx, generator]
 --- the top_k largest (all where top_k is 0) and draws the next id from
 --- their softmax by torch.multinomial from the generator g (`Generated`)
 fn generate[net, theta, idx, max_new_tokens, g, temperature = 1.0, top_k = 0]
+    if top_k lt 0
+        halt['top_k is how many of the largest logits are kept, 0 for all, and it is `top_k`']
     out = idx
     at = g
     bs = net.config.block_size
@@ -398,6 +421,25 @@ test the_parameters_have_nanogpts_names_and_shapes[]
     abs[loss[net, theta, x, y] - m.ln[59.0]] lt 0.2
     with_bias = gpt[config[block_size = 8, vocab_size = 11, n_layer = 1, n_head = 4, n_embd = 8]]
     len[nn.named[with_bias.layers]] eq 16
+
+--- what stops a model from being made or run is said by name: no heads and
+--- ids of none had stopped on a division by zero, and a theta longer than the
+--- model's (another model's) had answered
+test what_a_model_cannot_be_made_of_or_run_on_is_said[]
+    _unmade[2, 32, 0.1] eq ''
+    _unmade[0, 32, 0.0] eq 'n_head and n_embd are 1 or more, and they are 0 and 32'
+    _unmade[2, 0, 0.0] ne ''
+    _unmade[3, 32, 0.0] eq 'n_embd 32 is no multiple of n_head 3'
+    _unmade[2, 32, 1.5] ne ''
+    _unmade[2, 32, m.nan] ne ''
+    net = gpt[config[block_size = 4, vocab_size = 5, n_layer = 1, n_head = 1, n_embd = 4]]
+    n = nn.size[net.layers]
+    n eq len[parameters[net, rng.manual_seed[3]].values]
+    _unfit[net, n, [2, 4]] eq ''
+    _unfit[net, n, [4]] eq 'idx is a batch of sequences, [B, T], and has 1 axes'
+    _unfit[net, n, [1, 0]] eq 'idx [1, 0] holds no ids'
+    _unfit[net, n, [1, 5]] eq 'Cannot forward sequence of length 5, block size is only 4'
+    _unfit[net, n + 3, [2, 4]] eq 'theta holds `n + 3` numbers, and this model has `n`'
 
 --- a checkpoint that keeps the tied weight under lm_head's name alone
 --- (safetensors' save_model) loads as the one that keeps wte's

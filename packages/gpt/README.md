@@ -42,7 +42,8 @@ made = model.generate[net, fitted.opt.theta, prompt, 100, rng.manual_seed[42], t
 
 - `chars.co` — a character tokenizer, as nanoGPT's `shakespeare_char`
   prepares its data: `vocab[text]`, `tokens[text, vocabulary]`,
-  `text_of[ids, vocabulary]`.
+  `text_of[ids, vocabulary]`. A character or an id the vocabulary lacks is
+  an error of kind `'gpt'`.
 - `model.co` — nanoGPT's `model.py`: `config[…]` (GPTConfig, GPT-2's
   defaults), `gpt[config]` (the modules), `parameters[net, g]` (the numbers
   `GPT(config)` draws from a torch generator), `load[net, saved]` and
@@ -54,7 +55,9 @@ made = model.generate[net, fitted.opt.theta, prompt, 100, rng.manual_seed[42], t
   beta2]`. A model is made in training: with a dropout, `logits` and `loss`
   read the `noise` that `dropout_noise[net, g, b, t]` draws for a pass, and
   `eval[net]` answers the model that draws none (`train[net]` the one that
-  does).
+  does). A configuration no model has, ids it cannot read and a theta of
+  another length than the model's stop the program, as nanoGPT raises, with
+  words that say which it is.
 - `train.co` — nanoGPT's `train.py`: `get_batch[ids, g, batch_size,
   block_size]`, `in_order[ids, i, block_size]`, `batch_loss[net, theta,
   batch]`, `fit[net, opt, ids, steps, g]` (the blocks in order) and

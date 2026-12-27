@@ -14,19 +14,24 @@ fn vocab[text]
     return sort[keys[seen]]
 
 --- the text as ids: each character's index in the vocabulary; a character
---- the vocabulary lacks is refused where it is read, and is the answer's
---- failure
+--- the vocabulary lacks is an error of kind 'gpt'
 fn tokens[text, vocabulary]
     at = map[]
     for i in range[len[vocabulary]]
         at = set[at, vocabulary[i], i]
     ids = []
     for ch in characters[text]
+        if ch not in at
+            return error['gpt: the vocabulary has no `ch`', 'gpt']
         ids = push[ids, at[ch]]
     return ids
 
---- ids as text: each id's character
+--- ids as text: each id's character; an id the vocabulary has no character
+--- for is an error of kind 'gpt'
 fn text_of[ids, vocabulary]
+    for i in ids
+        if i lt 0 or i gte len[vocabulary]
+            return error['gpt: an id is from 0 to `len[vocabulary] - 1`, one for each character of the vocabulary, got `i`', 'gpt']
     chars = for i in ids
         vocabulary[i]
     return join[chars, '']
@@ -38,3 +43,12 @@ test a_text_encodes_and_decodes[]
     text_of[[3, 2, 4, 4, 5], v] eq 'hello'
     text_of[tokens['world hello', v], v] eq 'world hello'
     len[vocab['']] eq 0
+
+--- a character or an id the vocabulary lacks: the first stopped the
+--- program, and an id of -1 (a target the loss passes over) was read as the
+--- last character
+test what_the_vocabulary_lacks_is_an_error[]
+    tokens['help', ['e', 'h', 'l']].reason eq 'gpt: the vocabulary has no p'
+    text_of[[0, -1], ['a', 'b']].reason eq 'gpt: an id is from 0 to 1, one for each character of the vocabulary, got -1'
+    not text_of[[0, 2], ['a', 'b']].ok
+    text_of[[], ['a', 'b']] eq ''
