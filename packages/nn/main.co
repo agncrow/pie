@@ -2301,7 +2301,8 @@ fn ranges[model, paths]
 --- total_norm[model, g]: the norm of the norms of g's parameters, each
 --- taken alone as PyTorch takes each parameter's gradient
 --- (torch.nn.utils.get_total_norm); norm_type m.inf is the largest number
---- held, -m.inf the smallest, 0 how many are not zero
+--- held, -m.inf the smallest, 0 how many of the parameters hold a number
+--- that is not zero
 fn total_norm[model, g, norm_type = 2.0]
     if len[g] ne size[model]
         halt['the gradient holds `len[g]` numbers and the model `size[model]`']
