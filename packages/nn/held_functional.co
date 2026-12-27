@@ -114,6 +114,20 @@ fn applied[name, d, x1, x2, x3, x4]
         return math.flatten[F.prelu[reshape[x1, 2, 3, 2, 2], reshape[x2, 3]]]
     if name eq 'prelu_one_slope'
         return math.flatten[F.prelu[reshape[x1, 2, 3, 4], reshape[x2, 1]]]
+    if name eq 'elu_ends'
+        return F.elu[x1]
+    if name eq 'selu_ends'
+        return F.selu[x1]
+    if name eq 'celu_ends'
+        return F.celu[x1]
+    if name eq 'softplus_ends'
+        return F.softplus[x1]
+    if name eq 'logsigmoid_ends'
+        return F.logsigmoid[x1]
+    if name eq 'threshold_ends'
+        return F.threshold[x1, 0.1, 20.0]
+    if name eq 'hardswish_ends'
+        return F.hardswish[x1]
     if name eq 'max_pool_part_window'
         return math.flatten[F.max_pool1d[a, 5, 3, ceil_mode = true]]
     if name eq 'avg_pool_part_window'

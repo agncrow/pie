@@ -11,9 +11,10 @@
 use math as math
 use shapes, windows, single
 
---- zeros of x's shape (x times 0: its rank stays known)
+--- zeros of x's shape (its signs times 0: its rank stays known, and an
+--- infinity's is 0, where x times 0 would be NaN; a NaN's stays one)
 fn _zeros_like[x]
-    return x * 0.0
+    return math.sign[x] * 0.0
 
 --- x where it is no more than 0, and 0 elsewhere: what an exponential is
 --- taken of where only x ≤ 0 is kept, so the side not taken cannot
@@ -126,11 +127,13 @@ fn hardsigmoid[x]
     return math.clip[x + 3.0, 0.0, 6.0] / 6.0
 
 --- hardswish[x]: x · relu6(x + 3) / 6, with PyTorch's gradient at ±3 (0
---- at −3, 1 at 3)
+--- at −3, 1 at 3). The curve between is taken of an x held to it, so an
+--- infinity outside it has a gradient
 fn hardswish[x]
     low = x lte -3.0
     high = x gte 3.0
-    return math.where[low, x * 0.0, math.where[high, x * 6.0 / 6.0, x .* (x + 3.0) / 6.0]]
+    within = math.where[low, _zeros_like[x], math.where[high, _zeros_like[x], x]]
+    return math.where[low, x * 0.0, math.where[high, x * 6.0 / 6.0, within .* (within + 3.0) / 6.0]]
 
 --- prelu[x, weight]: x where it is positive, weight · x elsewhere: one
 --- weight, or one per channel (axis 1 of x; a vector is one channel)
@@ -198,7 +201,7 @@ fn softmin[x, dim = -1]
 fn _norm_along[x, p, a]
     lay = math.zeros[1]
     if p eq 0.0
-        none = math.sign[x] * 0.0
+        none = _zeros_like[x]
         return lay + math.sum[math.where[x eq 0.0, none, none + 1.0], a]
     sizes = math.abs[x]
     if p eq 1.0
