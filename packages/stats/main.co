@@ -140,8 +140,9 @@ fn linreg[x, y]
     residual = dy - dx * slope
     ss_res = sum[residual .* residual]
     ss_tot = _squares[y_t]
+    --- (no line passes through an x of NaN, whatever y is)
     r2 = 1.0
-    if ss_tot ne 0.0
+    if ss_tot ne 0.0 or slope ne slope
         r2 = max[0.0, 1.0 - ss_res / ss_tot]
     return map[slope = slope, intercept = intercept, r2 = r2]
 
@@ -169,7 +170,11 @@ fn ttest[x, y]
     t = (m1 - m2) / se
     v1 = s1 / n1
     v2 = s2 / n2
-    df = (v1 + v2) * (v1 + v2) / (v1 * v1 / (n1 - 1.0) + v2 * v2 / (n2 - 1.0))
+    --- (by each side's share of the two: the square of a variance is beyond
+    --- a number for values of 1e80 and nothing for those of 1e-90)
+    w1 = v1 / (v1 + v2)
+    w2 = v2 / (v1 + v2)
+    df = 1.0 / (w1 * w1 / (n1 - 1.0) + w2 * w2 / (n2 - 1.0))
     p = betainc[df / (df + t * t), df / 2.0, 0.5]
     return map[t = t, p = p]
 
@@ -503,6 +508,23 @@ test a_share_keeps_its_bounds[]
     far = tensor[[0.0, 1.0, 2.0, 3.0, 4.0, 5.0]] + 1000000000000.0
     line = linreg[far, [0.0, 1.0, 3.0, 2.0, 5.0, 4.0]]
     assert[abs[line.r2 - 0.7844897959183674] lt 0.0000000000001]
+
+--- Welch's test is the same of any unit: the squares of the variances of
+--- values of 10^100 had passed a number's end, and of 10^-100 come to
+--- nothing, for a p of NaN. (scipy 1.18.1's `ttest_ind` of the first two
+--- series; it takes one degree of freedom for the others)
+test a_test_is_the_same_of_any_unit[]
+    x = tensor[[1.0, 2.0, 4.0]]
+    y = tensor[[2.0, 5.0, 3.0, 7.0]]
+    for power in [0.0, 100.0, -100.0]
+        unit = 10.0 ^ power
+        r = ttest[x * unit, y * unit]
+        assert[abs[r.t + 1.3529411764705883] lt 0.000000000001 and abs[r.p - 0.23406671564506523] lt 0.000000000001]
+
+--- no line passes through an x that is NaN, though y does not vary
+test a_line_of_no_number_has_no_share[]
+    line = linreg[[1.0, nan, 2.0], [3.0, 3.0, 3.0]]
+    assert[line.slope ne line.slope and line.intercept ne line.intercept and line.r2 ne line.r2]
 
 --- a category expected 0 times counts: scipy 1.18.1's `chisquare` answers
 --- inf and 0 where it was seen, NaN where it was not (it had been left out,
