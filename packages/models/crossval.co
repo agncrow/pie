@@ -105,14 +105,19 @@ test scores_held_out_rows[]
     assert[len[s.scores] eq 3]
     assert[not crossval[x, y, 1, 1, fit_ridge, score_ridge].ok]
 
+--- ridge, but for a model that answers NaN where the value tried is 0
+fn fit_or_lost[x, y, penalty]
+    if penalty eq 0.0
+        return ridge.Ridge[tensor[[nan, nan]], nan]
+    return ridge.fit[x, y, penalty]
+
 --- scikit-learn 1.9.1's `GridSearchCV` ranks a candidate scored nan last,
 --- and takes the first of a tie, or of none that scored: a first candidate
 --- scored NaN had been the best of three
 test a_score_of_nan_is_not_the_best[]
     x = [[0.0, 1.0], [1.0, 0.0], [2.0, 1.0], [3.0, 1.0], [4.0, 0.0], [5.0, 0.0]]
     y = [1.0, 3.1, 4.9, 7.2, 8.8, 11.1]
-    --- (a ridge of two features and an infinite penalty is NaN)
-    s = search[x, y, 3, 1, [inf, 1.0, 0.01], fit_ridge_with, score_ridge]
+    s = search[x, y, 3, 1, [0.0, 1.0, 0.01], fit_or_lost, score_ridge]
     assert[s.scores[0] ne s.scores[0]]
     assert[s.best eq 0.01 and s.score eq s.scores[2]]
     assert[best_of[[nan, 1.0, 2.0]] eq 2 and best_of[[1.0, nan, 2.0]] eq 2]
