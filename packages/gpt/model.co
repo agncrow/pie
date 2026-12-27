@@ -340,7 +340,8 @@ struct Generated [idx, generator]
 fn generate[net, theta, idx, max_new_tokens, g, temperature = 1.0, top_k = 0]
     if top_k lt 0
         halt['top_k is how many of the largest logits are kept, 0 for all, and it is `top_k`']
-    out = idx
+    --- (whole numbers given are continued too: the ids drawn are floats)
+    out = idx * 1.0
     at = g
     bs = net.config.block_size
     v = net.config.vocab_size

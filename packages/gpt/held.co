@@ -92,6 +92,17 @@ test twenty_steps_of_sgd_and_a_generation_follow_the_reference[]
     made = model.generate[net, fitted.opt.theta, b.x, 50, rng.manual_seed[7], temperature = 0.8, top_k = 10]
     slice[ints_of[made.idx], 16, 66] eq ints_of[expected['generated']]
 
+--- a prompt written as whole numbers is continued by the ids the same
+--- prompt in floats is, one sequence or two
+test a_prompt_of_whole_numbers_is_continued[]
+    net = small[]
+    theta = initial[net]
+    whole = model.generate[net, theta, [[3, 1, 4], [1, 5, 9]], 20, rng.manual_seed[7]]
+    whole.idx.shape eq [2, 23]
+    floats = model.generate[net, theta, [[3.0, 1.0, 4.0], [1.0, 5.0, 9.0]], 20, rng.manual_seed[7]]
+    ints_of[whole.idx] eq ints_of[floats.idx]
+    slice[ints_of[model.generate[net, theta, [[3, 1, 4]], 1, rng.manual_seed[7]].idx], 0, 3] eq [3, 1, 4]
+
 --- twenty steps of nanoGPT's AdamW, each on four blocks get_batch draws,
 --- follow the reference's losses
 test twenty_steps_of_adamw_follow_the_reference[]
@@ -118,3 +129,24 @@ test a_model_with_dropout_trains_and_draws_as_nanogpts_does[]
     --- turned back to training, the model draws its dropouts again
     again = model.generate[model.train[model.eval[net]], fitted.opt.theta, start, 10, rng.manual_seed[9]]
     slice[ints_of[again.idx], 8, 18] eq ints_of[expected['dropout_generated']]
+
+--- what a call says as it stops the program, run as a program of its own by
+--- the crow that CROW names (`crow` unless set): '' where it does not stop
+fn refusal_of[call]
+    crow = env['CROW', 'crow']
+    folder = '.crow_build/gpt_refusals'
+    made = mkdir[folder]
+    kept = write['`folder`/one.co', 'use nn.rng as rng\nuse gpt.train as train\nlog[`call`]\n']
+    ran = shell['`crow` run -i `folder`/one.co > `folder`/said 2>&1 && : > `folder`/said; true']
+    said = read['`folder`/said']
+    gone = rm[folder]
+    return said
+
+--- a text too short for a block and the id after it, a block of no ids and
+--- a batch of no blocks are nothing to train on
+test what_holds_no_block_stops[]
+    refusal_of['train.get_batch[[1, 2, 3, 4, 0], rng.manual_seed[1], 2, 4].batch.x.shape'] eq ''
+    'a text of 4 ids holds no block of 4 ids and the id after it' in refusal_of['train.get_batch[[1, 2, 3, 4], rng.manual_seed[1], 2, 4]']
+    'a batch is 1 block or more of 1 id or more, got 0 of 2' in refusal_of['train.get_batch[[1, 2, 3, 4], rng.manual_seed[1], 0, 2]']
+    'a batch is 1 block or more of 1 id or more, got 1 of -1' in refusal_of['train.in_order[[1, 2, 3, 4], 0, -1]']
+    'block 1 of 3 ids and the id after it is not in a text of 4' in refusal_of['train.in_order[[1, 2, 3, 4], 1, 3]']

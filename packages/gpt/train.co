@@ -19,10 +19,18 @@ struct Drawn [batch, generator]
 --- the optimizer after the last, and the generator past every draw
 struct Fitted [losses, opt, generator]
 
+--- a block of no ids, or a batch of no blocks, is nothing to train on
+fn _sized[batch_size, block_size]
+    if batch_size lt 1 or block_size lt 1
+        halt['a batch is 1 block or more of 1 id or more, got `batch_size` of `block_size`']
+
 --- get_batch[ids, g, batch_size, block_size]: batch_size blocks of ids at
 --- offsets torch.randint draws below len(ids) − block_size, each block's
 --- targets the ids one after (nanoGPT's get_batch)
 fn get_batch[ids, g, batch_size, block_size]
+    _sized[batch_size, block_size]
+    if len[ids] lte block_size
+        halt['a text of `len[ids]` ids holds no block of `block_size` ids and the id after it']
     d = rng.randint[g, 0, len[ids] - block_size, batch_size]
     xs = []
     ys = []
@@ -34,6 +42,7 @@ fn get_batch[ids, g, batch_size, block_size]
 --- in_order[ids, i, block_size]: the i-th block of ids, alone in its batch
 --- (the first is 0; a block is followed by an id, its last target)
 fn in_order[ids, i, block_size]
+    _sized[1, block_size]
     at = i * block_size
     if i lt 0 or at + block_size + 1 gt len[ids]
         halt['block `i` of `block_size` ids and the id after it is not in a text of `len[ids]`']
