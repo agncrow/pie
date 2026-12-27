@@ -114,11 +114,13 @@ fn tanhshrink[x]
 fn softshrink[x, lambd = 0.5]
     if not (lambd gte 0.0)
         halt['softshrink: lambda must be greater or equal to 0, but found to be `lambd`']
-    return math.where[math.abs[x] lte lambd, _zeros_like[x], math.where[x gt 0.0, x - lambd, x + lambd]]
+    size = math.abs[x]
+    return math.where[size lte lambd, _zeros_like[x], math.where[x gt 0.0, x - lambd, x + lambd]]
 
 --- hardshrink[x]: 0 within [−lambd, lambd], x elsewhere, a NaN too
 fn hardshrink[x, lambd = 0.5]
-    return math.where[math.abs[x] lte lambd, _zeros_like[x], x]
+    size = math.abs[x]
+    return math.where[size lte lambd, _zeros_like[x], x]
 
 --- threshold[x, limit, value]: `value` where x is no more than the limit,
 --- x elsewhere, a NaN too
@@ -669,7 +671,8 @@ fn _bce[x, t, w, s, given]
     --- −100: there the terms are worked out of x held still, and what x
     --- gets is PyTorch's (x − t) / 10⁻¹², so a probability of exactly 0
     --- still moves towards a target of 1
-    edge = x .* (1.0 - x) lt _least[]
+    slack = x .* (1.0 - x)
+    edge = slack lt _least[]
     kept = _still[x]
     inner = math.where[edge, kept, x]
     pushed = math.where[edge, (x - kept) .* _still[(x - t) / _least[]], math.zeros[len[x]]]
