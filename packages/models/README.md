@@ -129,7 +129,18 @@ holds a target (or a class) for each.
   turned.
 - `crossval.search` answers the candidate of the greatest score, so an error
   (`rmse`) is handed as its negative; one scored NaN is never the best of
-  others that have a score.
+  others that have a score. A program hands `crossval` one kind of model (Crow
+  copies no function that takes functions), and not `svm`, `softmax` or
+  `mlp`, whose rows crow 0.9.0's type check misreads there. A loop over the
+  parts holds any of them, two kinds against each other included:
+
+  ```
+  order = prepare.shuffled[len[y]]
+  for part in range[5]
+      h = crossval.held_out[x, y, order, 5, part]
+      m = svm.fit[h.x_train, h.y_train, 300, 0.1]
+      log[metrics.accuracy[h.y_test, svm.classify[m, h.x_test]]]
+  ```
 - `prepare.divide` shuffles the rows from `seed_n` and holds `share` of them
   out, refusing a share that leaves a side with no row; `fit_scale`/`scale`
   standardise by the training rows' means and spreads (a spread of zero read
