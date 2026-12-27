@@ -24,6 +24,7 @@ docs/book/crow-site/
 !packages/gpt/reference/expected/*.txt
 !packages/vectors/reference/data/*.csv
 !packages/vectors/reference/expected/*.csv
+!packages/models/reference/expected/*.csv
 !packages/nn/reference/data/*.csv
 !packages/nn/reference/expected/*.csv
 !packages/optimize/reference/expected/*.csv

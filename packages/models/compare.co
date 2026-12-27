@@ -1,9 +1,9 @@
 --- Gradient boosting held against scikit-learn: a folder of data sets
---- scikit-learn fitted (written by boost_bench.py, out of the repository),
---- each with its predictions or probabilities, its training loss per
---- stage and its feature importances — and the largest difference between
---- those and this package's, fitted the same way. Run it in both modes;
---- the two print the same.
+--- scikit-learn fitted (reference/expected, written by
+--- reference/reference.py), each with its predictions or probabilities,
+--- its training loss per stage and its feature importances — and the
+--- largest difference between those and this package's, fitted the same
+--- way. Run it in both modes; the two print the same.
 use math, frame
 use boost
 
@@ -13,12 +13,13 @@ folder = args[][0]
 fn cell[f, name]
     return flatten[tensor[select[f, [name]]]][0]
 
---- the feature columns: every column named x0, x1, …
+--- the feature columns: x0, x1, … as far as they go
 fn features_of[f]
     out = []
-    for c in f.columns
-        if slice[c, 0, 1] eq 'x'
-            out = push[out, c]
+    j = 0
+    while 'x`j`' in f.columns
+        out = push[out, 'x`j`']
+        j = j + 1
     return out
 
 --- the rows of the features as a list, and a numeric column as a list

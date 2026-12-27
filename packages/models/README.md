@@ -175,12 +175,12 @@ difference between scikit-learn's answers and this package's, fitted the
 same way. Over seven such folders, 42 fits (2026-12-26, scikit-learn
 1.9.1):
 
-| Answer | No node split on a tie (16 fits) | One to 60 nodes did (26 fits) |
+| Answer | No node split on a tie (15 fits) | One to 52 nodes did (27 fits) |
 |---|---|---|
-| the predictions, on the training rows | 4e-15 | 4e-15 |
-| the probabilities of two and of three classes | 4e-16 | 4e-16 in 11 fits of 18, up to 0.11 in the others |
-| the training loss after each stage | 8e-15 | up to 0.018 |
-| the feature importances | 3e-15 | up to 0.021 |
+| the predictions, on the training rows | 1e-15 | 1e-15 |
+| the probabilities of two and of three classes | 1e-15 | 1e-15 in 14 fits of 19, up to 0.13 in the others |
+| the training loss after each stage | 2e-15 | 1e-15 in 22 fits, up to 0.014 in the same five |
+| the feature importances | 1e-15 | up to 0.032 |
 
 Two splits can serve a node's samples just as well: two features that
 part them the same way, common at the small nodes a deep tree ends in, or
@@ -194,10 +194,18 @@ the answers differ on the training rows too. `ties` counts such nodes: a
 fit with none is scikit-learn's, and a larger `min_leaf` leaves fewer.
 The package's own tests hold three small fits to scikit-learn's numbers
 to 1e-12.
-`crow run -i packages/models/compare.co <folder>` and `crow run` print
-the same lines; the folder is written by a script kept with the PySR one
-(`boost_bench.py`: `scikit-learn` in a Python environment), out of the
-repository with the data.
+
+One such folder is kept, and `crow run -i` and `crow run` print the same
+lines for it:
+
+```
+crow run -i packages/models/compare.co packages/models/reference/expected
+```
+
+`reference/reference.py` wrote it (`python packages/models/reference/reference.py`,
+with `scikit-learn` in the Python environment), and writes one for another
+seed where it is handed a seed and a folder; the other six are its seeds 1
+to 6.
 
 ## Tests
 
