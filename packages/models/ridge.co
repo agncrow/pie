@@ -7,7 +7,7 @@
 --- others, or more features than rows): the smallest coefficients that fit
 --- are taken then. `x` holds a row of features per sample, `y` a target for
 --- each.
-use math
+use math, checks
 
 struct Ridge [coef, intercept]
 
@@ -73,9 +73,12 @@ fn smallest[centred, yc, penalty]
 
 fn fit[x, y, penalty]
     if not (penalty gte 0.0)
-        return error['ridge: penalty is 0 or more', 'ridge']
+        return error['ridge: penalty is 0 or more, got `penalty`', 'ridge']
     if len[x] ne len[y]
         return error['ridge: a target for each row, got `len[x]` rows and `len[y]` targets', 'ridge']
+    can = checks.some[len[x], 'ridge']
+    if not can.ok
+        return can
     means = column_means[x]
     rows = for r in x
         tensor[r] - means
@@ -84,16 +87,21 @@ fn fit[x, y, penalty]
     k = centred.shape[1]
     yc = reshape[tensor[y] - y_mean, len[y], 1]
     gram = transpose[centred] * centred
+    --- (a penalty without end leaves every coefficient at 0)
     coef = zeros[k]
-    if penalty gt 0.0000000001 * max[diag[gram]]
-        coef = flatten[solve[gram + eye[k] * penalty, transpose[centred] * yc]]
-    else
-        coef = smallest[centred, yc, penalty]
+    if penalty lt inf
+        if penalty gt 0.0000000001 * max[diag[gram]]
+            coef = flatten[solve[gram + eye[k] * penalty, transpose[centred] * yc]]
+        else
+            coef = smallest[centred, yc, penalty]
     intercept = y_mean - dot[coef, means]
     return Ridge[coef, intercept]
 
 --- the model's prediction for each row of x
 fn predict[m, x]
+    can = checks.wide[tensor[x], len[m.coef], 'ridge']
+    if not can.ok
+        return can
     out = for r in x
         dot[tensor[r], m.coef] + m.intercept
     return tensor[out]
@@ -162,6 +170,12 @@ test no_penalty_is_least_squares[]
     --- and a penalty without end leaves nothing
     none = fit[[[1.0], [2.0], [4.0]], [1.0, 2.0, 6.0], inf]
     assert[none.coef eq [0.0] and none.intercept eq 3.0]
+    none = fit[[[1.0, 5.0], [2.0, 3.0], [4.0, 4.0]], [1.0, 2.0, 6.0], inf]
+    assert[none.coef eq [0.0, 0.0] and none.intercept eq 3.0]
     assert[not fit[twins, y, nan].ok]
     --- (one target had been taken for three rows of a flat feature)
     assert[not fit[[[1.0], [1.0], [1.0]], [5.0], 0.0].ok]
+    --- (no rows, and a row of other features than the fit's, had stopped
+    --- the program)
+    assert[not fit[slice[twins, 0, 0], slice[y, 0, 0], 0.0].ok]
+    assert[predict[twin, [[1.0]]].reason eq 'ridge: a row has as many features as the fit, 2, got 1']

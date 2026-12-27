@@ -5,7 +5,7 @@
 --- and each curve is refitted to the samples weighed by it. Where
 --- k-means gives a sample to one centre, a mixture gives it a probability
 --- per curve. `x` holds a row of features per sample.
-use math, kmeans
+use math, kmeans, checks
 
 struct Mixture [weights, means, variances]
 
@@ -102,11 +102,17 @@ fn fit[x, k, rounds]
 
 --- a probability per curve for one sample
 fn probability[mx, r]
+    can = checks.row[tensor[r], len[mx.means[0]], 'mixture']
+    if not can.ok
+        return can
     return responsibilities[mx, r]
 
 --- the curve a sample most likely came from
 fn classify[mx, r]
-    return argmax[tensor[responsibilities[mx, r]]]
+    p = probability[mx, r]
+    if not p.ok
+        return p
+    return argmax[tensor[p]]
 
 --- two groups of three: two curves, half the weight each, and a sample
 --- between them nearer one is more likely that one's
@@ -169,3 +175,7 @@ test keeps_to_the_edges[]
     assert[not fit[x, 7, 20].ok]
     assert[not fit[x, 0, 20].ok]
     assert[not fit[[[0.0], [nan], [5.0], [5.1]], 2, 5].ok]
+    --- (a sample of a NaN was the first curve's, and one of a single
+    --- feature was read as if both were it)
+    assert[not classify[mx, [nan, 0.0]].ok and not probability[mx, [nan, 0.0]].ok]
+    assert[not classify[mx, [5.0]].ok and not probability[mx, [5.0]].ok]

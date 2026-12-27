@@ -8,10 +8,11 @@
 --- so a fit is the same every run. `x` holds a row of features per
 --- sample. The score is Liu, Ting and Zhou's, which scikit-learn's
 --- IsolationForest answers with its sign turned (`score_samples`).
-use math
+use math, tree, checks
 
 struct Cut [leaf, size, feature, threshold, left, right]
-struct Isolation [trees, sample]
+--- the trees, the rows each grew from, and how many features a row has
+struct Isolation [trees, sample, width]
 
 fn least[x, idx, f]
     out = x[idx[0]][f]
@@ -82,6 +83,10 @@ fn fit[x, trees, sample_n, seed_n]
         return error['isolation: trees is 1 or more', 'isolation']
     if sample_n lt 1
         return error['isolation: sample is 1 or more', 'isolation']
+    if len[x] lt 1
+        return error['isolation: there is no row to grow a tree from', 'isolation']
+    if tree.holed[x]
+        return error['isolation: a feature is a number, got NaN', 'isolation']
     seed[seed_n]
     n = len[x]
     size = min[sample_n, n]
@@ -91,11 +96,15 @@ fn fit[x, trees, sample_n, seed_n]
         idx = for i in choice[range[n], size]
             int[i]
         grown = push[grown, grow[x, idx, 0, limit]]
-    return Isolation[grown, size]
+    return Isolation[grown, size, len[x[0]]]
 
 --- a sample's anomaly score, 0 to 1; 0.5 for any where a tree holds one
---- row, and has no path to go by
+--- row, and has no path to go by. One of other features than the fit's, or
+--- with a NaN among them, is refused
 fn score[f, r]
+    can = checks.told[r, f.width, 'isolation']
+    if not can.ok
+        return can
     whole = average_path[float[f.sample]]
     if whole eq 0.0
         return 0.5
@@ -109,7 +118,10 @@ fn score[f, r]
 fn anomalies[f, x, threshold]
     out = []
     for i in range[len[x]]
-        if score[f, x[i]] gte threshold
+        s = score[f, x[i]]
+        if not s.ok
+            return s
+        if s gte threshold
             out = push[out, i]
     return out
 
@@ -150,14 +162,21 @@ test scores_as_scikit_learn_does[]
         assert[abs[score[f, x[i]] - want[i]] lt 0.015]
 
 --- a tree of one row tells no sample from another, nor do rows that are
---- all one: every score is even. No trees and no rows are refused; and
---- two neighbouring floats are cut apart, wherever the point falls
+--- all one: every score is even. No trees, trees of no row, no rows to
+--- draw them from and a NaN are refused, as is a sample of other features
+--- or with a NaN; and two neighbouring floats are cut apart, wherever the
+--- point falls
 test keeps_to_the_edges[]
     assert[score[fit[[[1.0], [2.0]], 5, 1, 1], [9.0]] eq 0.5]
     assert[score[fit[[[1.0]], 5, 4, 1], [1.0]] eq 0.5]
     assert[abs[score[fit[[[2.0], [2.0], [2.0], [2.0]], 5, 4, 1], [2.0]] - 0.5] lt 0.000000000001]
     assert[not fit[[[1.0], [2.0]], 0, 2, 1].ok]
     assert[not fit[[[1.0], [2.0]], 5, 0, 1].ok]
+    assert[not fit[slice[[[1.0], [2.0]], 0, 0], 5, 4, 1].ok]
+    assert[not fit[[[1.0], [nan]], 5, 2, 1].ok]
+    one = fit[[[1.0], [2.0]], 5, 2, 1]
+    assert[not score[one, [nan]].ok and not score[one, [1.0, 2.0]].ok]
+    assert[anomalies[one, [[1.0, 2.0]], 0.5].reason eq 'isolation: a row has as many features as the fit, 1, got 2']
     f = fit[[[1.0000000000000002], [1.0000000000000004]], 20, 2, 1]
     for t in f.trees
         assert[t.left.size eq 1 and t.right.size eq 1]

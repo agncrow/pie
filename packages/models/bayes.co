@@ -6,7 +6,7 @@
 --- variance is added to every variance, as scikit-learn adds it, so a
 --- feature every sample of a class shares still has a density. The
 --- classes are kept in order, and so are the probabilities.
-use math
+use math, checks
 
 struct Bayes [classes, means, variances, priors]
 
@@ -50,6 +50,14 @@ fn least_of[x]
 fn fit[x, y]
     if len[x] ne len[y]
         return error['bayes: a class for each row, got `len[x]` rows and `len[y]` classes', 'bayes']
+    can = checks.some[len[x], 'bayes']
+    if not can.ok
+        return can
+    rows = for r in x
+        tensor[r]
+    can = checks.finite[stack[rows], 'bayes']
+    if not can.ok
+        return can
     classes = classes_of[y]
     least = least_of[x]
     n = float[len[y]]
@@ -74,6 +82,9 @@ fn score[m, r, k]
     return ln[m.priors[k]] - 0.5 * sum[ln[v * 6.283185307179586]] - 0.5 * sum[d .* d ./ v]
 
 fn classify[m, r]
+    can = checks.row[tensor[r], len[m.means[0]], 'bayes']
+    if not can.ok
+        return can
     best = m.classes[0]
     best_score = score[m, r, 0]
     for k in range[len[m.classes]]
@@ -86,6 +97,9 @@ fn classify[m, r]
 --- each class's probability for a sample, summing to one, in the order of
 --- `m.classes`
 fn probability[m, r]
+    can = checks.row[tensor[r], len[m.means[0]], 'bayes']
+    if not can.ok
+        return can
     scores = for k in range[len[m.classes]]
         score[m, r, k]
     top = max[tensor[scores]]
@@ -127,3 +141,17 @@ test tells_small_features_apart[]
     alike = fit[[[0.1], [0.1], [0.1], [0.1], [0.1]], [0, 0, 1, 1, 1]]
     assert[max[abs[probability[alike, [0.1]] - tensor[[0.4, 0.6]]]] lt 0.000000000001]
     assert[not fit[x, [1, 0, 1]].ok]
+
+--- a NaN in one row had made every sample the first class, as a sample
+--- with a NaN was, and one of a single feature was read as if both were it:
+--- scikit-learn 1.9.1's `GaussianNB` refuses each
+test refuses_what_it_cannot_read[]
+    y = [0, 0, 1, 1]
+    assert[not fit[[[1.0], [nan], [5.0], [5.2]], y].ok]
+    assert[not fit[[[1.0], [inf], [5.0], [5.2]], y].ok]
+    m = fit[[[1.0, 0.0], [1.2, 0.1], [5.0, 0.0], [5.2, 0.1]], y]
+    assert[classify[m, [5.1, 0.0]] eq 1]
+    assert[not classify[m, [5.1]].ok and not probability[m, [5.1]].ok]
+    assert[not classify[m, [5.1, nan]].ok and not probability[m, [5.1, nan]].ok]
+    x = [[1.0], [1.2], [5.0], [5.2]]
+    assert[not fit[slice[x, 0, 0], slice[y, 0, 0]].ok]

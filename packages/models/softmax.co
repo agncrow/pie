@@ -3,7 +3,7 @@
 --- the mean cross-entropy — the gradient by `grad`, no derivative written
 --- out. `x` holds a row of features per sample, `y` an int class for
 --- each, 0 to classes − 1.
-use math
+use math, checks
 use nn.functional as F
 
 struct Softmax [w, b, classes]
@@ -13,25 +13,46 @@ fn loss[w, b, x, y]
     return F.cross_entropy[x * w + b, y]
 
 fn fit[x, y, classes, steps, rate]
+    if len[x] ne len[y]
+        return error['softmax: a class for each row, got `len[x]` rows and `len[y]` classes', 'softmax']
+    can = checks.some[len[x], 'softmax']
+    if not can.ok
+        return can
+    can = checks.rate[rate, 'softmax']
+    if not can.ok
+        return can
+    ys = tensor[y]
+    if not (min[ys] gte 0.0 and max[ys] lt classes) or sum[abs[ys - floor[ys]]] ne 0.0
+        return error['softmax: a class is a whole number from 0 to classes − 1, got `min[ys]` to `max[ys]` of `classes`', 'softmax']
     k = len[x[0]]
+    xs = tensor[x]
+    can = checks.finite[xs, 'softmax']
+    if not can.ok
+        return can
     w = zeros[k, classes]
     b = zeros[1, classes]
-    xs = tensor[x]
-    ys = tensor[y]
     g = grad[loss]
     for s in range[steps]
         gs = g[w, b, xs, ys]
         w = w - gs[0] * rate
         b = b - gs[1] * rate
+    can = checks.settled[w, 'softmax']
+    if not can.ok
+        return can
     return Softmax[w, b, classes]
 
 --- each sample's score per class, a row per sample
 fn scores[m, x]
+    can = checks.rows[tensor[x], m.w.shape[0], 'softmax']
+    if not can.ok
+        return can
     return reshape[tensor[x] * m.w + m.b, len[x], m.classes]
 
 --- each sample's class: the greatest score's
 fn classify[m, x]
     rows = scores[m, x]
+    if not rows.ok
+        return rows
     out = for r in rows
         argmax[r]
     return out
@@ -43,3 +64,19 @@ test tells_three_classes_apart[]
     m = fit[x, y, 3, 400, 0.5]
     assert[classify[m, x] eq [0, 0, 1, 1, 2, 2]]
     assert[loss[m.w, m.b, tensor[x], tensor[y]] lt loss[zeros[1, 3], zeros[1, 3], tensor[x], tensor[y]]]
+
+--- one NaN among the features had made every row's class 0; and a class is
+--- wanted for each row
+test refuses_what_it_cannot_read[]
+    y = [0, 1, 2]
+    assert[not fit[[[0.0], [nan], [2.0]], y, 3, 10, 0.5].ok]
+    assert[not fit[[[0.0], [1.0]], y, 3, 10, 0.5].ok]
+    m = fit[[[0.0], [1.0], [2.0]], y, 3, 10, 0.5]
+    assert[not classify[m, [[nan]]].ok and not scores[m, [[nan]]].ok]
+    assert[not classify[m, [[1.0, 2.0]]].ok]
+    --- (no rows, and a class the count leaves out, had stopped the program)
+    x = [[0.0], [1.0], [2.0]]
+    assert[not fit[slice[x, 0, 0], slice[y, 0, 0], 3, 10, 0.5].ok]
+    assert[not fit[x, y, 2, 10, 0.5].ok and not fit[x, y, 0, 10, 0.5].ok]
+    assert[not fit[x, [0, -1, 2], 3, 10, 0.5].ok]
+    assert[not fit[x, y, 3, 10, nan].ok]

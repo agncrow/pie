@@ -8,7 +8,7 @@
 --- `rate` long however near the least is, so a large one ends in swinging
 --- about it: a smaller `rate` and more `steps` come nearer. `x` holds a
 --- row of features per sample, `y` a number for each.
-use math
+use math, checks
 use nn.functional as F
 
 struct Svr [x, beta, width]
@@ -40,6 +40,19 @@ fn fit[x, y, width, epsilon, penalty, steps, rate]
     if not (width gte 0.0 and epsilon gte 0.0 and penalty gte 0.0)
         return error['svr: width, epsilon and penalty are 0 or more, got `width`, `epsilon` and `penalty`', 'svr']
     n = len[y]
+    if len[x] ne n
+        return error['svr: a target for each row, got `len[x]` rows and `n` targets', 'svr']
+    can = checks.some[n, 'svr']
+    if not can.ok
+        return can
+    can = checks.rate[rate, 'svr']
+    if not can.ok
+        return can
+    can = checks.finite[tensor[x], 'svr']
+    if not can.ok
+        return can
+    if not (max[abs[tensor[y]]] lt inf)
+        return error['svr: a target is a finite number', 'svr']
     xs = for r in x
         tensor[r]
     k = kernel_matrix[xs, width]
@@ -51,6 +64,9 @@ fn fit[x, y, width, epsilon, penalty, steps, rate]
     for s in range[steps]
         gs = g[beta, k, target, eps, pen]
         beta = beta - gs[0] * rate
+    can = checks.settled[beta, 'svr']
+    if not can.ok
+        return can
     return Svr[xs, flatten[beta], width]
 
 --- the model's number for one sample
@@ -62,6 +78,9 @@ fn value_of[m, r]
 
 --- a number per row
 fn predict[m, x]
+    can = checks.rows[tensor[x], len[m.x[0]], 'svr']
+    if not can.ok
+        return can
     out = for r in x
         value_of[m, r]
     return out
@@ -87,3 +106,18 @@ test refuses_what_is_below_nothing[]
     assert[not fit[x, y, 1.0, -1.0, 0.001, 10, 0.1].ok]
     assert[not fit[x, y, 1.0, 0.05, -1.0, 10, 0.1].ok]
     assert[not fit[x, y, 1.0, nan, 0.001, 10, 0.1].ok]
+
+--- a target that is no number had cost nothing, and its row was fitted as
+--- if any answer were right; a row of one feature was read as if both were
+--- it; scikit-learn 1.9.1's `SVR` refuses each
+test refuses_what_it_cannot_read[]
+    x = [[0.0, 1.0], [1.0, 0.0], [2.0, 2.0]]
+    y = [0.0, 1.0, 0.0]
+    assert[not fit[x, [0.0, nan, 0.0], 1.0, 0.0, 0.0, 10, 0.1].ok]
+    assert[not fit[[[0.0, 1.0], [nan, 0.0], [2.0, 2.0]], y, 1.0, 0.0, 0.0, 10, 0.1].ok]
+    assert[not fit[x, [0.0, 1.0], 1.0, 0.0, 0.0, 10, 0.1].ok]
+    m = fit[x, y, 1.0, 0.0, 0.0, 10, 0.1]
+    assert[len[predict[m, x]] eq 3]
+    assert[not predict[m, [[1.0]]].ok and not predict[m, [[1.0, nan]]].ok]
+    assert[not fit[slice[x, 0, 0], slice[y, 0, 0], 1.0, 0.0, 0.0, 10, 0.1].ok]
+    assert[not fit[x, y, 1.0, 0.0, 0.0, 10, nan].ok]

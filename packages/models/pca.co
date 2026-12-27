@@ -3,8 +3,9 @@
 --- centred matrix, and the share of the variance each explains (NaN of
 --- samples that do not vary). A direction's sign is the decomposition's: a
 --- component and its opposite are one direction, and scikit-learn may
---- answer the other of the two. `x` holds a row of features per sample.
-use math
+--- answer the other of the two. `x` holds a row of features per sample,
+--- each a finite number.
+use math, checks
 
 struct Pca [means, components, explained]
 
@@ -23,10 +24,17 @@ fn column_means[x]
     return tensor[means]
 
 fn fit[x, k]
+    can = checks.some[len[x], 'pca']
+    if not can.ok
+        return can
     means = column_means[x]
     rows = for r in x
         r - means
     centred = stack[rows]
+    --- (a NaN or an infinity leaves its column no number to centre it by)
+    can = checks.finite[centred, 'pca']
+    if not can.ok
+        return can
     width = len[x[0]]
     if k lt 1 or k gt min[len[x], width]
         return error['pca: k is between 1 and the fewer of the samples (`len[x]`) and the features (`width`), got `k`', 'pca']
@@ -42,6 +50,9 @@ fn fit[x, k]
 
 --- each row of x as its coordinates along the components
 fn transform[p, x]
+    can = checks.wide[tensor[x], len[p.means], 'pca']
+    if not can.ok
+        return can
     rows = for r in x
         r - p.means
     return stack[rows] * transpose[p.components]
@@ -68,6 +79,12 @@ test as_many_components_as_the_samples_have[]
     along = [-0.19245008972987532, 0.5773502691896257, -0.19245008972987526, 0.769800358919501]
     assert[abs[abs[dot[p.components[0], tensor[along]]] - 1.0] lt 0.000000000001]
     assert[not fit[x, 3].ok and not fit[x, 0].ok]
+    --- (a row of one feature had been read as if each of the four were it)
+    assert[not transform[p, [[1.0]]].ok and transform[p, x].shape eq [2, 2]]
+    --- (and no samples, or one with a NaN or an infinity, stopped the program)
+    assert[not fit[slice[x, 0, 0], 1].ok]
+    for bad in [nan, inf]
+        assert[not fit[[[1.0, 0.0], [2.0, bad], [4.0, 1.0]], 1].ok]
     for v in [1.0, 0.1]
         flat = fit[[[v, v], [v, v], [v, v]], 1]
         assert[flat.explained[0] ne flat.explained[0]]

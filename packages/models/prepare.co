@@ -5,7 +5,7 @@
 --- to bend with, and names as codes (classes as columns of ones and
 --- zeros are math's `onehot`). `x` holds a row of features per sample,
 --- `y` a target or a class for each.
-use math, stats
+use math, stats, checks
 
 struct Split [x_train, y_train, x_test, y_test]
 struct Scale [means, spreads]
@@ -71,6 +71,9 @@ fn spread_of[vals]
 --- each feature's mean and spread over the rows (a spread of zero is
 --- read as one, so a constant feature stays constant)
 fn fit_scale[x]
+    can = checks.some[len[x], 'scale']
+    if not can.ok
+        return can
     k = len[x[0]]
     means = for j in range[k]
         mean[feature[x, j]]
@@ -80,6 +83,9 @@ fn fit_scale[x]
 
 --- the rows of x standardised by the scale
 fn scale[s, x]
+    can = checks.wide[tensor[x], len[s.means], 'scale']
+    if not can.ok
+        return can
     rows = for r in x
         (tensor[r] - s.means) ./ s.spreads
     return stack[rows]
@@ -214,3 +220,6 @@ test scales_small_and_flat_features[]
     z = flatten[scale[s, [[0.0000004, 6.0, 0.1]]]]
     assert[abs[z[0] - 2.4494897427831783] lt 0.000000000001 and z[1] eq 1.0]
     assert[abs[z[2]] lt 0.000000000001]
+    --- (a row of one feature had been scaled as if each of the three were it)
+    assert[not scale[s, [[0.0000004]]].ok]
+    assert[not fit_scale[slice[[[1.0], [2.0]], 0, 0]].ok]

@@ -53,7 +53,7 @@ holds a target (or a class) for each.
 | `dbscan` | `fit[x, eps, min_points]` → `Dbscan[labels, clusters]`, −1 for noise | — |
 | `agglomerative` | `fit[x, k, linkage]` → `Merged[labels]`, linkage `'single'`, `'complete'` or `'average'` | — |
 | `mixture` | `fit[x, k, rounds]` → `Mixture[weights, means, variances]`, by expectation–maximisation | `probability[m, r]` — a probability per curve; `classify[m, r]` — the likeliest curve |
-| `isolation` | `fit[x, trees, sample_n, seed_n]` → `Isolation[trees, sample]` | `score[f, r]` — an anomaly score, 0 to 1; `anomalies[f, x, threshold]` — the rows scoring at least it |
+| `isolation` | `fit[x, trees, sample_n, seed_n]` → `Isolation[trees, sample, width]` | `score[f, r]` — an anomaly score, 0 to 1; `anomalies[f, x, threshold]` — the rows scoring at least it |
 | `crossval` | `crossval[x, y, folds, seed_n, fitter, scorer]` → `Folds[scores, mean]`; `search[x, y, folds, seed_n, candidates, fitter, scorer]` → `Search[best, score, scores]`, `score` the best candidate's mean score | `fitter` a function of (x, y) — or (x, y, candidate) — answering a model, `scorer` one of (model, x, y) answering a number (`fit_ridge`, `score_ridge` show the shape) |
 
 - `regression` solves the centred inputs by least squares, so the
@@ -141,6 +141,28 @@ use models.regression
 m = regression.fit[[[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [1.0, 1.0]], [1.0, 3.0, -2.0, 0.0]]
 log[regression.predict[m, [[2.0, 1.0]]]]
 ```
+
+## What a model refuses
+
+What a model cannot use it answers with an error (`.ok` false, the reason in
+`.reason`) that begins with its name:
+
+- Every fit refuses no rows (`dbscan` answers no labels), and a target or a
+  class that is not one for each row. `logistic` and `mlp` take the classes 0
+  and 1, `svm` and `kernel_svm` −1 and 1, `softmax` whole numbers from 0 to
+  `classes` − 1.
+- A row asked of a model holds as many features as those it was fitted to.
+- A NaN or an infinity among the features is refused, in a fit and in a row
+  asked, for it would leave the weights no number and every row the same
+  class. `tree`, `forest`, `boost` and `isolation` refuse a NaN and take an
+  infinity, which a split tells from any number. `regression`, `ridge`,
+  `lasso`, `prepare.scale` and `pca.transform` answer NaN where one is.
+- A setting outside its range is refused by name: a penalty, a depth or a
+  rate below 0, fewer than one tree, more neighbours, clusters or components
+  than the rows allow. A descent whose `rate` carries the weights past any
+  number is refused too; one a little smaller may still end far from the
+  answer, so look at the fit's own rows first, and scale the features
+  (`prepare.fit_scale`).
 
 ## Against scikit-learn
 

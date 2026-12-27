@@ -11,7 +11,7 @@
 --- the loss after each stage and the feature importances agree with
 --- scikit-learn's to 1e-12 where no node's split is a tie (`ties` counts
 --- them; the README says how).
-use math
+use math, checks
 
 --- a tree's node: a leaf's value, or a split and its sides; `members` the
 --- training samples it holds, `n` how many, `impurity` their variance,
@@ -142,6 +142,14 @@ fn columns_of[x]
         out = push[out, col]
     return out
 
+--- whether a feature holds a NaN, which is on neither side of any split
+fn holed[cols]
+    for col in cols
+        for v in col
+            if v ne v
+                return true
+    return false
+
 --- the gain each feature's splits bring, summed over the tree: a node's
 --- weighted impurity less its sides'
 fn gains_into[node, acc]
@@ -193,13 +201,28 @@ fn importances_of[trees, features]
             total[f] = total[f] / whole
     return total
 
+--- why a fit cannot be asked for, '' where it can
+fn unfit[x, y, trees, depth, rate, min_leaf]
+    if len[x] ne len[y]
+        return 'x and y are one length, got `len[x]` and `len[y]`'
+    if len[x] lt 1
+        return 'there is no row to fit'
+    if trees lt 1 or depth lt 0 or min_leaf lt 1
+        return 'trees and min_leaf are 1 or more and depth 0 or more, got `trees`, `min_leaf` and `depth`'
+    if not (rate gte 0.0 and rate lt inf)
+        return 'rate is a number, 0 or more, got `rate`'
+    return ''
+
 --- a number per sample: `trees` stages of depth `depth`, each at `rate`
 fn fit[x, y, trees, depth, rate, min_leaf = 1]
-    if len[x] ne len[y]
-        return error['boost: x and y are one length, got `len[x]` and `len[y]`', 'boost']
+    why = unfit[x, y, trees, depth, rate, min_leaf]
+    if why ne ''
+        return error['boost: `why`', 'boost']
     n = len[y]
     every = range[n]
     cols = columns_of[x]
+    if holed[cols]
+        return error['boost: a feature is a number, got NaN', 'boost']
     base = mean_of[y, every]
     current = for i in every
         base
@@ -226,8 +249,13 @@ fn value_of[m, r]
         total = total + m.rate * value_of_tree[t, r]
     return total
 
---- a number per row
+--- a number per row; one of other features than the fit's, or with a NaN
+--- among them, is refused
 fn predict[m, x]
+    for r in x
+        can = checks.told[r, len[m.importances], 'boost']
+        if not can.ok
+            return can
     out = for r in x
         value_of[m, r]
     return out
@@ -289,11 +317,14 @@ fn probabilities_of[raw, k]
 --- tree for two classes), each leaf a Newton step on the logistic or
 --- multinomial loss; `y` holds int classes
 fn fit_classes[x, y, trees, depth, rate, min_leaf = 1]
-    if len[x] ne len[y]
-        return error['boost: x and y are one length, got `len[x]` and `len[y]`', 'boost']
+    why = unfit[x, y, trees, depth, rate, min_leaf]
+    if why ne ''
+        return error['boost: `why`', 'boost']
     n = len[y]
     every = range[n]
     cols = columns_of[x]
+    if holed[cols]
+        return error['boost: a feature is a number, got NaN', 'boost']
     labels = labels_of[y]
     classes = len[labels]
     if classes lt 2
@@ -400,6 +431,10 @@ fn raw_of[m, r]
 
 --- a probability per class for each row, in the order of `m.labels`
 fn probability[m, x]
+    for r in x
+        can = checks.told[r, len[m.importances], 'boost']
+        if not can.ok
+            return can
     out = for r in x
         probabilities_of[raw_of[m, r], len[m.bases]]
     return out
@@ -407,6 +442,10 @@ fn probability[m, x]
 --- the likeliest class per row, by the raw scores; as scikit-learn
 --- answers, the second of two classes that are even, and the first of more
 fn classify[m, x]
+    for r in x
+        can = checks.told[r, len[m.importances], 'boost']
+        if not can.ok
+            return can
     out = for r in x
         raw = raw_of[m, r]
         best = 0
@@ -523,9 +562,10 @@ test holds_where_probabilities_run_out[]
 
 --- samples no feature tells apart, a class each: even, and the second
 --- class answers, as scikit-learn's does at a score of 0. One class is
---- none to tell from another, and a target is wanted for each sample. And
---- the split between the infinities, whose midpoint is no number, keeps
---- them apart
+--- none to tell from another, a target is wanted for each sample, and a
+--- NaN, on neither side of any split, is refused, as scikit-learn refuses
+--- it. And the split between the infinities, whose midpoint is no number,
+--- keeps them apart
 test keeps_to_the_edges[]
     m = fit_classes[[[1.0], [1.0]], [4, 2], 2, 1, 0.5]
     assert[probability[m, [[1.0]]] eq [[0.5, 0.5]]]
@@ -534,6 +574,25 @@ test keeps_to_the_edges[]
     assert[not fit_classes[[[1.0], [2.0]], [4, 4], 2, 1, 0.5].ok]
     assert[not fit_classes[[[1.0], [2.0], [3.0]], [4, 2], 2, 1, 0.5].ok]
     assert[not fit[[[1.0], [2.0], [3.0]], [4.0, 2.0], 2, 1, 0.5].ok]
+    assert[not fit[[[1.0], [nan], [3.0]], [4.0, 2.0, 1.0], 2, 1, 0.5].ok]
+    assert[not fit_classes[[[1.0], [nan], [3.0]], [4, 2, 2], 2, 1, 0.5].ok]
     far = 1.0 / 0.0
     r = fit[[[0.0 - far], [far]], [0.0, 1.0], 1, 1, 1.0]
     assert[predict[r, [[0.0 - far], [far]]] eq [0.0, 1.0]]
+
+--- what is refused: no rows, settings that grow no tree, or grow one
+--- without end, and a row asked of other features than the fit's, or with a
+--- NaN among them
+test refuses_what_it_cannot_read[]
+    x = [[1.0, 0.0], [2.0, 0.0], [3.0, 1.0]]
+    none = slice[x, 0, 0]
+    assert[fit[none, slice[[1.0], 0, 0], 2, 1, 0.5].reason eq 'boost: there is no row to fit']
+    assert[not fit[x, [1.0, 2.0, 4.0], 0, 1, 0.5].ok]
+    assert[not fit[x, [1.0, 2.0, 4.0], 2, -1, 0.5].ok]
+    assert[not fit[x, [1.0, 2.0, 4.0], 2, 1, nan].ok]
+    assert[not fit_classes[x, [1, 2, 2], 2, 1, 0.5, min_leaf = 0].ok]
+    m = fit[x, [1.0, 2.0, 4.0], 2, 1, 0.5]
+    assert[predict[m, [[1.0]]].reason eq 'boost: a row has as many features as the fit, 2, got 1']
+    assert[predict[m, [[1.0, nan]]].reason eq 'boost: a feature is a number, got NaN']
+    c = fit_classes[x, [1, 2, 2], 2, 1, 0.5]
+    assert[not probability[c, [[1.0, nan]]].ok and not classify[c, [[1.0]]].ok]

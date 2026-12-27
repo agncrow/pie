@@ -1,0 +1,101 @@
+--- What a model reads of the rows it is handed before it uses them, as
+--- scikit-learn reads them: there is one to fit; a row holds as many
+--- features as those of the fit, for one of a single feature would be read
+--- as if each of the fit's were it; and a feature is a finite number, for a
+--- NaN among the rows leaves a fit no weight that is one, and the class of
+--- every row the same. Each answers true, or an error of the model `who`.
+use math
+
+--- there is a row to fit, of the `n` handed over
+fn some[n, who]
+    if n lt 1
+        return error['`who`: there is no row to fit', who]
+    return true
+
+--- the rows as a matrix, or one row as a vector, hold no NaN and no
+--- infinity
+fn finite[t, who]
+    if len[t] gt 0 and not (max[abs[t]] lt inf)
+        return error['`who`: a feature is a finite number', who]
+    return true
+
+--- each of the rows, a matrix, has the fit's `k` features
+fn wide[t, k, who]
+    if len[t] gt 0 and t.shape[1] ne k
+        return error['`who`: a row has as many features as the fit, `k`, got `t.shape[1]`', who]
+    return true
+
+--- one row, a vector, has the fit's `k` features, each a finite number
+fn row[t, k, who]
+    if len[t] ne k
+        return error['`who`: a row has as many features as the fit, `k`, got `len[t]`', who]
+    return finite[t, who]
+
+--- the rows, a matrix, have the fit's `k` features, each a finite number
+fn rows[t, k, who]
+    can = wide[t, k, who]
+    if not can.ok
+        return can
+    return finite[t, who]
+
+--- a row asked of a tree has the fit's `k` features, each a number: a tree
+--- tells an infinity from the others, and a NaN is on neither side of any
+--- split
+fn told[r, k, who]
+    if len[r] ne k
+        return error['`who`: a row has as many features as the fit, `k`, got `len[r]`', who]
+    for v in r
+        if v ne v
+            return error['`who`: a feature is a number, got NaN', who]
+    return true
+
+--- the rate of a descent is a number, 0 or more: one below 0 climbs, away
+--- from the answer
+fn rate[r, who]
+    if not (r gte 0.0 and r lt inf)
+        return error['`who`: rate is a number, 0 or more, got `r`', who]
+    return true
+
+--- the weights a descent ended at are numbers: a rate too large can carry
+--- them past any, and then the class of every row is the same
+fn settled[t, who]
+    if len[t] gt 0 and not (max[abs[t]] lt inf)
+        return error['`who`: the weights ran past any number: take a smaller rate', who]
+    return true
+
+test tells_what_can_be_read[]
+    x = tensor[[[1.0, 2.0], [3.0, 4.0]]]
+    assert[rows[x, 2, 'knn'].ok and wide[x, 2, 'knn'].ok and finite[x, 'knn'].ok]
+    assert[row[x[0], 2, 'knn'].ok]
+    narrow = rows[x, 3, 'knn']
+    assert[not narrow.ok and narrow.kind eq 'knn']
+    assert[narrow.reason eq 'knn: a row has as many features as the fit, 3, got 2']
+    assert[row[x[0], 1, 'knn'].reason eq 'knn: a row has as many features as the fit, 1, got 2']
+    for bad in [nan, inf, 0.0 - inf]
+        holed = tensor[[[1.0, 2.0], [bad, 4.0]]]
+        assert[rows[holed, 2, 'knn'].reason eq 'knn: a feature is a finite number']
+        assert[not row[holed[1], 2, 'knn'].ok and row[holed[0], 2, 'knn'].ok]
+        assert[wide[holed, 2, 'knn'].ok]
+    --- of no rows there is nothing to refuse, but to fit
+    none = tensor[slice[[[1.0, 2.0]], 0, 0]]
+    assert[rows[none, 3, 'knn'].ok]
+    assert[some[1, 'knn'].ok and some[0, 'knn'].reason eq 'knn: there is no row to fit']
+
+test tells_what_a_tree_can_be_asked[]
+    assert[told[[1.0, inf], 2, 'tree'].ok and told[x_row[], 2, 'tree'].ok]
+    assert[told[[1.0], 2, 'tree'].reason eq 'tree: a row has as many features as the fit, 2, got 1']
+    assert[told[[1.0, nan], 2, 'tree'].reason eq 'tree: a feature is a number, got NaN']
+
+fn x_row[]
+    return tensor[[[1.0, 2.0], [3.0, 4.0]]][1]
+
+test tells_a_rate_that_descends[]
+    assert[rate[0.1, 'svm'].ok and rate[0.0, 'svm'].ok]
+    for bad in [-0.1, nan, inf]
+        assert[rate[bad, 'svm'].reason eq 'svm: rate is a number, 0 or more, got `bad`']
+
+test tells_weights_that_are_none[]
+    assert[settled[tensor[[[1.0], [0.0 - 2.0]]], 'svm'].ok]
+    for bad in [nan, inf, 0.0 - inf]
+        ran = settled[tensor[[[1.0], [bad]]], 'svm']
+        assert[not ran.ok and 'the weights ran past any number' in ran.reason]

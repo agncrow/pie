@@ -5,10 +5,13 @@
 --- midway between two samples' values, as scikit-learn's does. Of splits
 --- that tie the first feature's is taken, at its lowest threshold
 --- (scikit-learn takes a feature by its own random order). `x` holds a
---- row of features per sample, `y` an int class for each.
-use math
+--- row of features per sample, `y` an int class for each; a NaN among the
+--- features, on neither side of any split, is refused.
+use math, checks
 
-struct Node [leaf, label, feature, threshold, left, right]
+--- a leaf's class, or a split and its two sides; `width` is how many
+--- features the samples of the fit have
+struct Node [leaf, label, feature, threshold, left, right, width]
 struct Split [feature, threshold]
 
 --- how many samples each class has
@@ -45,6 +48,14 @@ fn majority[y]
             best = c
             best_n = count
     return best
+
+--- whether a sample holds a NaN, which is on neither side of any split
+fn holed[x]
+    for r in x
+        for v in r
+            if v ne v
+                return true
+    return false
 
 --- the samples' indices on each side of a split
 fn side[x, idx, feature, threshold, want_left]
@@ -116,7 +127,8 @@ fn best_split[x, idx, here]
 
 fn grow[x, y, idx, depth]
     here = labels_of[y, idx]
-    leaf = Node[true, majority[here], 0, 0.0, 0, 0]
+    width = len[x[0]]
+    leaf = Node[true, majority[here], 0, 0.0, 0, 0, width]
     if depth eq 0 or gini[here] eq 0.0
         return leaf
     s = best_split[x, idx, here]
@@ -124,20 +136,35 @@ fn grow[x, y, idx, depth]
         return leaf
     l = grow[x, y, side[x, idx, s.feature, s.threshold, true], depth - 1]
     r = grow[x, y, side[x, idx, s.feature, s.threshold, false], depth - 1]
-    return Node[false, 0, s.feature, s.threshold, l, r]
+    return Node[false, 0, s.feature, s.threshold, l, r, width]
 
 fn fit[x, y, depth]
     if len[x] ne len[y]
         return error['tree: x and y are one length, got `len[x]` and `len[y]`', 'tree']
+    can = checks.some[len[x], 'tree']
+    if not can.ok
+        return can
+    if depth lt 0
+        return error['tree: depth is 0 or more, got `depth`', 'tree']
+    if holed[x]
+        return error['tree: a feature is a number, got NaN', 'tree']
     return grow[x, y, range[len[y]], depth]
 
 --- a sample's class, down the tree
-fn classify[node, r]
+fn down[node, r]
     if node.leaf
         return node.label
     if r[node.feature] lte node.threshold
-        return classify[node.left, r]
-    return classify[node.right, r]
+        return down[node.left, r]
+    return down[node.right, r]
+
+--- a sample's class; one of other features than the fit's, or with a NaN
+--- among them, is refused
+fn classify[node, r]
+    can = checks.told[r, node.width, 'tree']
+    if not can.ok
+        return can
+    return down[node, r]
 
 --- the classes switch at 2.5 on the first feature, and the second says
 --- nothing: the tree splits on the first, and classifies new samples
@@ -198,7 +225,9 @@ test splits_before_anything_is_gained[]
 
 --- samples no feature tells apart: the smaller class on a tie, whichever
 --- comes first; and two neighbouring floats, whose midpoint rounds onto
---- the upper one, are told apart still
+--- the upper one, are told apart still, as are the infinities. A NaN is on
+--- neither side of any split, and is refused, in a fit and in a sample
+--- asked, as are no rows, a depth below 0 and a sample of other features
 test keeps_to_the_edges[]
     assert[classify[fit[[[1.0], [1.0]], [1, 0], 3], [1.0]] eq 0]
     assert[classify[fit[[[1.0], [1.0]], [0, 1], 3], [1.0]] eq 0]
@@ -206,3 +235,10 @@ test keeps_to_the_edges[]
     t = fit[x, [0, 1], 2]
     assert[classify[t, x[0]] eq 0]
     assert[classify[t, x[1]] eq 1]
+    far = fit[[[0.0 - inf], [inf]], [0, 1], 2]
+    assert[classify[far, [0.0 - inf]] eq 0 and classify[far, [inf]] eq 1]
+    assert[not fit[[[1.0], [nan], [3.0]], [0, 1, 1], 2].ok]
+    assert[not classify[far, [nan]].ok]
+    assert[not classify[far, [1.0, 2.0]].ok]
+    assert[not fit[[[1.0], [2.0]], [0, 1], -1].ok]
+    assert[not fit[slice[x, 0, 0], slice[[0, 1], 0, 0], 2].ok]
