@@ -134,6 +134,15 @@ case('hinge_embedding_met', lambda x, y: F.hinge_embedding_loss(x, y, reduction=
 case('cosine_embedding_met', lambda a, b, y: F.cosine_embedding_loss(a, b, y, reduction='none'), ['along', 'across', 'apart'], 2)
 case('triplet_met', lambda a, b: F.triplet_margin_loss(a, b, b, margin=1.0, eps=0.0, reduction='none'), ['same', 'moved'])
 
+# probabilities at 0 and 1, and next to them: x still gets a gradient
+held('at_the_ends', [0.0, 1.0, 0.0, 1.0, 1e-13, 1e-60, 1.0 - 1e-13, 0.3])
+held('wanted', [1.0, 0.0, 0.25, 0.75, 0.5, 1.0, 0.0, 0.9])
+case('bce_at_the_ends', lambda x, t: F.binary_cross_entropy(x, t, reduction='none'), ['at_the_ends', 'wanted'])
+
+# a row of zeros: its norm is the epsilon, which PyTorch writes in single
+held('one_empty', [[0.0, 0.0], [0.5, -1.0]])
+case('cosine_embedding_of_an_empty_row', lambda a, b, y: F.cosine_embedding_loss(a, b, y, reduction='none'), ['one_empty', 'across', 'apart'], 2)
+
 # variances: one for each row, one for all, and one below eps, which learns
 held('v3', [0.5, 2.0, 0.25])
 held('v31', [[0.5], [2.0], [0.25]])

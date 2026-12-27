@@ -47,8 +47,10 @@ fn applied[name, d, x1, x2, x3, x4]
         return math.flatten[F.margin_ranking_loss_each[a, b, c]]
     if name eq 'hinge_embedding_met'
         return math.flatten[F.hinge_embedding_loss_each[a, b]]
-    if name eq 'cosine_embedding_met'
+    if name eq 'cosine_embedding_met' or name eq 'cosine_embedding_of_an_empty_row'
         return math.flatten[F.cosine_embedding_loss_each[a, b, c]]
+    if name eq 'bce_at_the_ends'
+        return math.flatten[F.binary_cross_entropy_each[a, b]]
     if name eq 'triplet_met'
         return math.flatten[F.triplet_margin_loss_each[a, b, b, eps = 0.0]]
     if name in ['gaussian_of_rows', 'gaussian_of_rows_kept', 'gaussian_below_eps']

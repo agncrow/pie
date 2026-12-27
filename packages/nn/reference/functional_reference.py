@@ -189,6 +189,14 @@ case('nearest_exact_plane_by_size', lambda x: F.interpolate(x, (1, 41), mode='ne
 case('nearest_large_plane_by_size', lambda x: F.interpolate(x, (1, 141)), ['plane3'], 0)
 case('nearest_exact_large_plane_by_size', lambda x: F.interpolate(x, (1, 141), mode='nearest-exact'), ['plane2'], 0)
 case('nearest_volume_kept', lambda x: F.interpolate(x, scale_factor=1.05), ['volume2'], 0)
+# the linear modes copy an axis whose size a scale factor keeps, whatever the
+# factor, forwards and backwards alike
+given('line3kept', 1, 2, 3)
+given('plane34', 1, 2, 3, 4)
+given('volume323', 1, 1, 3, 2, 3)
+case('linear_line_kept', lambda x: F.interpolate(x, scale_factor=1.3, mode='linear'), ['line3kept'])
+case('bilinear_plane_kept', lambda x: F.interpolate(x, scale_factor=(1.3, 1.7), mode='bilinear'), ['plane34'])
+case('trilinear_volume_kept', lambda x: F.interpolate(x, scale_factor=(1.3, 2.5, 1.1), mode='trilinear'), ['volume323'])
 
 # power-average pooling where a window's powers sum to 0: no gradient
 inputs['holes'] = torch.tensor([[[0.0, 0.0, 1.5, -0.5, 0.0, 0.25, 1.0, -1.0]]])
@@ -218,6 +226,9 @@ case('pairwise_distance_vectors', lambda x, y: F.pairwise_distance(x, y), ['vec4
 case('cosine_similarity_vectors', lambda x, y: F.cosine_similarity(x, y, 0), ['vec4', 'other4'])
 case('cosine_similarity_of_one', lambda x, y: F.cosine_similarity(x, y), ['row34', 'other4'])
 case('cosine_similarity_of_a_column', lambda x, y: F.cosine_similarity(x, y), ['row34', 'column3'])
+# norms below eps: held at it, their gradient passed on as if they were not
+inputs['small34'] = inputs['row34'] * 1e-3
+case('cosine_similarity_below_eps', lambda x, y: F.cosine_similarity(x, y, eps=0.01), ['small34', 'row34'], 2)
 
 # a slope for each channel of three axes and more, and one for all
 given('x234', 2, 3, 4)

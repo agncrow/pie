@@ -483,16 +483,17 @@ fn instance_norm[x, w = 1.0, b = 0.0, eps = 0.00001]
     return group_norm[x, x.shape[1], w, b, eps]
 
 --- cosine_similarity[x1, x2]: x1 · x2 over the product of their norms
---- along `dim`, each norm held no less than eps. Inputs of other sizes are
---- broadcast to one another first, so a norm is of the items compared
+--- along `dim`, each norm held no less than eps, its gradient passed on as
+--- if it were not held (PyTorch's). Inputs of other sizes are broadcast to
+--- one another first, so a norm is of the items compared
 fn cosine_similarity[x1, x2, dim = 1, eps = 0.00000001]
     u = x1 + _zeros_like[x2]
     v = x2 + _zeros_like[x1]
     a = shapes.axis[u, dim]
     nu = math.flatten[_norm_along[u, 2.0, a]]
     nv = math.flatten[_norm_along[v, 2.0, a]]
-    held1 = shapes.kept[math.where[nu lt eps, nu * 0.0 + eps, nu], u.shape, a]
-    held2 = shapes.kept[math.where[nv lt eps, nv * 0.0 + eps, nv], v.shape, a]
+    held1 = shapes.kept[_no_lower[nu, eps], u.shape, a]
+    held2 = shapes.kept[_no_lower[nv, eps], v.shape, a]
     return math.sum[(u ./ held1) .* (v ./ held2), a]
 
 --- pairwise_distance[x1, x2]: the p-norm of x1 − x2 + eps along the last
@@ -527,6 +528,10 @@ fn _no_less[x]
 --- number
 fn _still[x]
     return math.round[x * 2.0 ^ 900] / 2.0 ^ 900
+
+--- the least divisor of PyTorch's losses: 10⁻¹² written in single
+fn _least[]
+    return 0.0000000000009999999960041972
 
 --- refuse a target of other sizes than x's, which broadcast against it
 --- would hold each number to the targets of others
@@ -626,7 +631,15 @@ fn _bce[x, t, w, s, given]
     _same_sizes[s, given, 'binary_cross_entropy']
     _probabilities[x, 'binary_cross_entropy: x']
     _probabilities[t, 'binary_cross_entropy: the target']
-    return ((t - 1.0) .* _ln1m_floor[x] - t .* _ln_floor[x]) .* w
+    --- at an end the logarithm's slope is ∞, or none where it is held at
+    --- −100: there the terms are worked out of x held still, and what x
+    --- gets is PyTorch's (x − t) / 10⁻¹², so a probability of exactly 0
+    --- still moves towards a target of 1
+    edge = x .* (1.0 - x) lt _least[]
+    kept = _still[x]
+    inner = math.where[edge, kept, x]
+    pushed = math.where[edge, (x - kept) .* _still[(x - t) / _least[]], math.zeros[len[x]]]
+    return ((t - 1.0) .* _ln1m_floor[inner] - t .* _ln_floor[inner] + pushed) .* w
 
 --- binary_cross_entropy_with_logits: the binary cross-entropy of
 --- sigmoid(x), (1 − t) · x − ln(sigmoid(x)), the positives weighted by
@@ -867,7 +880,7 @@ fn multilabel_soft_margin_loss[x, y, weight = 1.0, reduction = 'mean']
 --- cosine_embedding_loss: 1 − cos(x1, x2) where y is 1, max(0, cos − margin)
 --- where it is −1, each row's cosine along the last axis and a y for each
 fn cosine_embedding_loss_each[x1, x2, y, margin = 0.0]
-    eps = 0.000000000001
+    eps = _least[]
     a = len[x1.shape] - 1
     inner = math.flatten[math.sum[x1 .* x2, a]]
     mag = math.sqrt[(math.flatten[math.sum[x1 .* x1, a]] + eps) .* (math.flatten[math.sum[x2 .* x2, a]] + eps)]
@@ -1508,6 +1521,8 @@ fn _nearest_table[sizes, at, scales, mode]
 
 --- linear resampling: along each axis the source position, the index
 --- below it and the one after (the same at the edge), and their weights;
+--- an axis whose size is kept is read number for number, whatever scale
+--- factor kept it (3 times 1.3 is 3), as PyTorch reads it;
 --- the corners weighed from the last axis out, as PyTorch nests them:
 --- h0·(w0·x00 + w1·x01) + h1·(w0·x10 + w1·x11)
 fn _linear_resampled[v, planes, sizes, at, scales, align_corners]
@@ -1529,15 +1544,18 @@ fn _linear_resampled[v, planes, sizes, at, scales, align_corners]
         step = []
         w1 = []
         for o in range[at[j]]
-            src = scale * float[o]
-            if not align_corners
-                src = max[scale * (float[o] + 0.5) - 0.5, 0.0]
-            i = min[int[floor[single.of[src]]], sizes[j] - 1]
-            lam = min[max[src - float[i], 0.0], 1.0]
-            low = push[low, i]
+            i = o
+            lam = 0.0
             off = 0
-            if i lt sizes[j] - 1
-                off = 1
+            if at[j] ne sizes[j]
+                src = scale * float[o]
+                if not align_corners
+                    src = max[scale * (float[o] + 0.5) - 0.5, 0.0]
+                i = min[int[floor[single.of[src]]], sizes[j] - 1]
+                lam = min[max[src - float[i], 0.0], 1.0]
+                if i lt sizes[j] - 1
+                    off = 1
+            low = push[low, i]
             step = push[step, off]
             w1 = push[w1, lam]
         lows = concat[lows, low]
