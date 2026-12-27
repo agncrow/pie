@@ -27,6 +27,9 @@ use vectors.flat
 |---|---|
 | `flat` | `index[rows]` — a matrix of embeddings, a row each, as unit rows; `nearest[ix, q, k]` — the `k` nearest rows: `.positions` best first (an earlier row first between equals) and `.scores`, the inner products; `unit[v]`; `cosine[a, b]` |
 
+A row or a query that holds a NaN or an infinity, and a query of another
+width than the rows, is an error of kind `'vectors'` that says which.
+
 An approximate index (HNSW, held to hnswlib's recall) is the part to
 write when a corpus asks for one: a flat index over a few thousand
 chunks answers in microseconds compiled, and it is exact.
