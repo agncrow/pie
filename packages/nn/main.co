@@ -652,6 +652,8 @@ fn hardshrink[lambd = 0.5]
     return _plain['hardshrink', [0], [lambd], '']
 
 fn hardtanh[lo = -1.0, hi = 1.0]
+    if not (hi gt lo)
+        halt['hardtanh: max_val is above min_val, and they are `hi` and `lo`']
     return _plain['hardtanh', [0], [lo, hi], '']
 
 fn hardsigmoid[]
@@ -1353,8 +1355,7 @@ fn _activated[layer, x]
     halt['nn.forward: no layer of the form `f`']
 
 --- forward2[layer, theta, x1, x2]: a layer of two inputs run on them
---- (nn.Bilinear), its answer in rows, `[n, outs]`: inputs of more axes than
---- two are answered row after row, where PyTorch keeps their axes
+--- (nn.Bilinear), whose axes the answer keeps, the last of `outs`
 fn forward2[layer, theta, x1, x2]
     if layer.form ne 'bilinear'
         halt['nn.forward2 runs a layer of two inputs (bilinear), and this is `layer.form`']

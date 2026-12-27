@@ -3,7 +3,7 @@ bce_sizes,"F.binary_cross_entropy[math.zeros[3, 1], math.zeros[3]]","binary_cros
 bce_logits_sizes,"F.binary_cross_entropy_with_logits[math.zeros[3, 4], math.zeros[4]]","binary_cross_entropy_with_logits: x is [3, 4] and the target [4]: one target for each number of x","ValueError: Target size (torch.Size([4])) must be the same as input size (torch.Size([3, 4]))"
 bce_nan,"F.binary_cross_entropy[[0.5, nan], [1.0, 0.0]]","binary_cross_entropy: x holds probabilities, from 0 to 1",RuntimeError: all elements of input should be between 0 and 1
 bce_target,"F.binary_cross_entropy[[0.5, 0.5], [2.0, 0.0]]","binary_cross_entropy: the target holds probabilities, from 0 to 1",RuntimeError: all elements of target should be between 0 and 1
-smooth_l1_beta,"F.smooth_l1_loss[[0.5, 0.5], [2.0, 0.0], beta = -1.0]","smooth_l1_loss: beta is -1, below 0",RuntimeError: smooth_l1_loss does not support negative values for beta.
+smooth_l1_beta,"F.smooth_l1_loss[[0.5, 0.5], [2.0, 0.0], beta = -1.0]","smooth_l1_loss: beta is -1, not 0 or above",RuntimeError: smooth_l1_loss does not support negative values for beta.
 huber_delta,"F.huber_loss[[0.5, 0.5], [2.0, 0.0], delta = 0.0]","huber_loss: delta is 0, not above 0",RuntimeError: huber_loss does not support non-positive values for delta.
 ce_smoothing,"F.cross_entropy[[[1.0, 2.0]], [0.0], label_smoothing = 1.5]","cross_entropy: label_smoothing is a share from 0 to 1, got 1.5",RuntimeError: label_smoothing must be between 0.0 and 1.0. Got: 1.5
 gaussian_variances,"F.gaussian_nll_loss[math.zeros[3, 4], math.zeros[3, 4], math.ones[4]]","gaussian_nll_loss: x is [3, 4] and the variances [4]: one for each number of x, one for each row, or one for all",ValueError: var is of incorrect size

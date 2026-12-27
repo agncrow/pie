@@ -264,6 +264,7 @@ case('threshold_nan', lambda x: F.threshold(x, 0.1, 20.0), ['holed'], 0)
 refusal('prelu_vector', 'F.prelu[math.ones[4], math.ones[4]]', 'prelu: 4 weights, and x [4] has 1 channels', lambda: F.prelu(torch.ones(4), torch.ones(4)))
 refusal('prelu_channels', 'F.prelu[math.ones[2, 3, 4], math.ones[4]]', 'prelu: 4 weights, and x [2, 3, 4] has 3 channels', lambda: F.prelu(torch.ones(2, 3, 4), torch.ones(4)))
 refusal('hardtanh_turned', 'F.hardtanh[math.ones[4], 1.0, -1.0]', 'hardtanh: min_val cannot be greater than max_val, and they are 1 and -1', lambda: F.hardtanh(torch.ones(4), 1.0, -1.0))
+refusal('hardtanh_layer_of_one_value', 'nn.hardtanh[1.0, 1.0]', 'hardtanh: max_val is above min_val, and they are 1 and 1', lambda: nn.Hardtanh(1.0, 1.0))
 refusal('celu_of_zero', 'F.celu[math.ones[4], 0.0]', 'celu: alpha cannot be 0', lambda: F.celu(torch.ones(4), 0.0))
 refusal('softshrink_below', 'F.softshrink[math.ones[4], -1.0]', 'softshrink: lambda must be greater or equal to 0, but found to be -1', lambda: F.softshrink(torch.ones(4), -1.0))
 
@@ -273,6 +274,37 @@ refusal('embedding_past', 'F.embedding[tensor[[1.0, 4.0]], math.ones[4, 2]]', 'e
 refusal('embedding_between', 'F.embedding[tensor[[1.5]], math.ones[4, 2]]', 'embedding: an id is a whole number from 0 to 3', lambda: F.embedding(torch.tensor([1.5]), torch.ones(4, 2)))
 refusal('bilinear_batch', 'F.bilinear[math.ones[2, 3], math.ones[3, 4], math.ones[5, 3, 4]]', 'bilinear: x1 [2, 3] and x2 [3, 4] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(2, 3), torch.ones(3, 4), torch.ones(5, 3, 4)))
 refusal('bilinear_width', 'F.bilinear[math.ones[4, 3], math.ones[2, 8], math.ones[5, 3, 4]]', 'bilinear: x1 [4, 3] and x2 [2, 8] are not rows of 3 and of 4', lambda: F.bilinear(torch.ones(4, 3), torch.ones(2, 8), torch.ones(5, 3, 4)))
+given('x1_232', 2, 3, 2)
+given('x2_233', 2, 3, 3)
+given('wbil423', 4, 2, 3)
+given('bbil4', 4)
+case('bilinear_keeps_axes', lambda x1, x2, w, b: F.bilinear(x1, x2, w, b).sum(1), ['x1_232', 'x2_233', 'wbil423', 'bbil4'], 4)
+
+# a vector that holds a number for each channel out, class or row of a
+# weight, of another length: it would be spread over the answer
+ones = torch.ones
+refusal('conv1d_bias', 'F.conv1d[math.ones[1, 2, 4], math.ones[1, 2, 3], math.ones[3]]', 'conv1d: the bias is [3]: a number for each of 1 channels out, or one for all', lambda: F.conv1d(ones(1, 2, 4), ones(1, 2, 3), ones(3)))
+refusal('conv2d_bias_same', "F.conv2d[math.ones[1, 1, 5, 3], math.ones[1, 1, 3, 2], math.ones[2], padding = 'same']", 'conv2d: the bias is [2]: a number for each of 1 channels out, or one for all', lambda: F.conv2d(ones(1, 1, 5, 3), ones(1, 1, 3, 2), ones(2), padding='same'))
+refusal('conv3d_bias_axes', 'F.conv3d[math.ones[1, 1, 2, 2, 2], math.ones[2, 1, 1, 1, 1], math.ones[1, 2]]', 'conv3d: the bias is [1, 2]: a number for each of 2 channels out, or one for all', lambda: F.conv3d(ones(1, 1, 2, 2, 2), ones(2, 1, 1, 1, 1), ones(1, 2)))
+refusal('conv_transpose1d_bias', 'F.conv_transpose1d[math.ones[1, 1, 2], math.ones[1, 1, 3], math.ones[3]]', 'conv_transpose1d: the bias is [3]: a number for each of 1 channels out, or one for all', lambda: F.conv_transpose1d(ones(1, 1, 2), ones(1, 1, 3), ones(3)))
+refusal('conv1d_no_channels', 'F.conv1d[math.ones[1, 2, 6], math.ones[0, 2, 3]]', 'conv1d: 2 channels in and 0 out must each be 1 or more, and a multiple of groups=1', lambda: F.conv1d(ones(1, 2, 6), ones(0, 2, 3)))
+refusal('conv_transpose1d_no_channels', 'F.conv_transpose1d[math.ones[1, 2, 6], math.ones[2, 0, 3]]', 'conv_transpose1d: 2 channels in and 0 out must each be 1 or more, and a multiple of groups=1', lambda: F.conv_transpose1d(ones(1, 2, 6), ones(2, 0, 3)))
+refusal('bilinear_bias', 'F.bilinear[math.ones[2, 1], math.ones[2, 4], math.ones[1, 1, 4], math.ones[3]]', 'bilinear: the bias is [3]: a number for each of 1 outputs, or one for all', lambda: F.bilinear(ones(2, 1), ones(2, 4), ones(1, 1, 4), ones(3)))
+refusal('layer_norm_bias', 'F.layer_norm[math.ones[5, 2, 5], [2, 5], math.ones[2, 5], math.ones[1, 5]]', 'layer_norm: the bias is [1, 5]: laid as the normalized shape [2, 5], or one number for all', lambda: F.layer_norm(ones(5, 2, 5), (2, 5), ones(2, 5), ones(1, 5)))
+refusal('layer_norm_weight', 'F.layer_norm[math.ones[5, 2, 5], [2, 5], math.ones[5]]', 'layer_norm: the weight is [5]: laid as the normalized shape [2, 5], or one number for all', lambda: F.layer_norm(ones(5, 2, 5), (2, 5), ones(5)))
+refusal('rms_norm_weight', 'F.rms_norm[math.ones[5, 2, 5], [2, 5], math.ones[2, 1]]', 'rms_norm: the weight is [2, 1]: laid as the normalized shape [2, 5], or one number for all', lambda: F.rms_norm(ones(5, 2, 5), (2, 5), ones(2, 1)))
+refusal('nll_weight', 'F.nll_loss[math.ones[3, 1], math.zeros[3], math.ones[2]]', 'the weight is [2]: a number for each of 1 classes, or one for all', lambda: F.nll_loss(ones(3, 1), torch.zeros(3).long(), ones(2)))
+refusal('cross_entropy_weight', 'F.cross_entropy[math.ones[3, 1], math.zeros[3], math.ones[3]]', 'the weight is [3]: a number for each of 1 classes, or one for all', lambda: F.cross_entropy(ones(3, 1), torch.zeros(3).long(), ones(3)))
+refusal('multi_margin_weight', 'F.multi_margin_loss[math.ones[1, 1], math.zeros[1], weight = math.ones[2]]', 'the weight is [2]: a number for each of 1 classes, or one for all', lambda: F.multi_margin_loss(ones(1, 1), torch.zeros(1).long(), weight=ones(2)))
+fits = 'and a state of %d takes %d rows in each'
+refusal('rnn_tanh_cell_weights', 'F.rnn_tanh_cell[math.ones[2, 1], math.ones[2, 1], math.ones[2, 1], math.ones[1, 1]]', 'rnn_tanh_cell: the weights are [2, 1] and [1, 1], ' + fits % (1, 1), lambda: torch.rnn_tanh_cell(ones(2, 1), ones(2, 1), ones(2, 1), ones(1, 1)))
+refusal('rnn_relu_cell_weights', 'F.rnn_relu_cell[math.ones[1, 1], math.ones[1, 2], math.ones[2, 1], math.ones[1, 2]]', 'rnn_relu_cell: the weights are [2, 1] and [1, 2], ' + fits % (2, 2), lambda: torch.rnn_relu_cell(ones(1, 1), ones(1, 2), ones(2, 1), ones(1, 2)))
+refusal('gru_cell_weights', 'F.gru_cell[math.ones[3, 1], math.ones[3, 2], math.ones[8, 1], math.ones[6, 2]]', 'gru_cell: the weights are [8, 1] and [6, 2], ' + fits % (2, 6), lambda: torch.gru_cell(ones(3, 1), ones(3, 2), ones(8, 1), ones(6, 2)))
+refusal('lstm_cell_weights', 'F.lstm_cell[math.ones[3, 1], math.ones[3, 1], math.ones[3, 1], math.ones[8, 1], math.ones[4, 1]]', 'lstm_cell: the weights are [8, 1] and [4, 1], ' + fits % (1, 4), lambda: torch.lstm_cell(ones(3, 1), (ones(3, 1), ones(3, 1)), ones(8, 1), ones(4, 1)))
+refusal('rnn_tanh_cell_bias', 'F.rnn_tanh_cell[math.ones[1, 1], math.ones[1, 1], math.ones[1, 1], math.ones[1, 1], math.ones[2]]', 'rnn_tanh_cell: a bias is [2]: a number for each of 1 rows of its weight, or one for all', lambda: torch.rnn_tanh_cell(ones(1, 1), ones(1, 1), ones(1, 1), ones(1, 1), ones(2), ones(1)))
+refusal('soft_margin_sizes', 'F.soft_margin_loss[math.ones[5, 1, 2], math.ones[5, 2, 2]]', 'soft_margin_loss: x is [5, 1, 2] and the target [5, 2, 2]', lambda: F.soft_margin_loss(ones(5, 1, 2), ones(5, 2, 2)))
+refusal('smooth_l1_beta_nan', 'F.smooth_l1_loss[math.ones[2], math.zeros[2], beta = math.nan]', 'smooth_l1_loss: beta is NaN, not 0 or above', lambda: F.smooth_l1_loss(ones(2), torch.zeros(2), beta=float('nan')))
+refusal('huber_delta_nan', 'F.huber_loss[math.ones[2], math.zeros[2], delta = math.nan]', 'huber_loss: delta is NaN, not above 0', lambda: F.huber_loss(ones(2), torch.zeros(2), delta=float('nan')))
 
 # with ceil_mode, a last part window where the input is shorter than the
 # window; without a stride's room for one, none

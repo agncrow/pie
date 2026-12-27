@@ -148,6 +148,8 @@ fn applied[name, d, x1, x2, x3, x4]
         return F.hardshrink[x1]
     if name eq 'threshold_nan'
         return F.threshold[x1, 0.1, 20.0]
+    if name eq 'bilinear_keeps_axes'
+        return math.flatten[math.sum[F.bilinear[a, b, reshape[x3, 4, 2, 3], x4], 1]]
     if name eq 'max_pool_part_window'
         return math.flatten[F.max_pool1d[a, 5, 3, ceil_mode = true]]
     if name eq 'avg_pool_part_window'
@@ -196,7 +198,7 @@ fn unrefused[]
     folder = '.crow_build/refusals'
     made = mkdir[folder]
     for i in range[len[cases]]
-        kept = write['`folder`/`str[cases.case[i]]`.co', 'use math\nuse nn.functional as F\nlog[`str[cases.call[i]]`]\n']
+        kept = write['`folder`/`str[cases.case[i]]`.co', 'use math, nn\nuse nn.functional as F\nlog[`str[cases.call[i]]`]\n']
     ran = shell['ls `folder`/*.co | xargs -P 2 -n 1 sh -c \'`crow` run -i "$0" > "$0.said" 2>&1; echo "status $?" >> "$0.said"\'']
     out = []
     for i in range[len[cases]]

@@ -314,6 +314,15 @@ fn _channel_dropout[v, dims, p, training, d, what, noise]
     mask = math.flatten[math.reshape[keep, given.count, 1] + math.reshape[math.zeros[inner], 1, inner]]
     return shapes.laid[v .* mask, dims]
 
+--- a number for each of `count` things (`what` names the vector, `of` the
+--- things: output channels, classes, …), from a vector of them or one number
+--- for all. A vector of another length would be spread over the answer
+fn _one_each[given, count, what, of]
+    v = math.zeros[1] + given
+    if len[v.shape] ne 1 or (len[v] ne 1 and len[v] ne count)
+        halt['`what` is `str[v.shape]`: a number for each of `count` `of`, or one for all']
+    return math.zeros[count] + v
+
 --- linear[x, w, b]: x · wᵀ + b, the weight laid `[outs, ins]` as
 --- PyTorch's, x of any rank with ins its last axis
 fn linear[x, w, b = 0.0]
@@ -327,7 +336,8 @@ fn linear[x, w, b = 0.0]
     return shapes.laid[math.flatten[y], push[lead, outs]]
 
 --- bilinear[x1, x2, w, b]: x1ᵀ · w[k] · x2 + b[k] for each output k, the
---- weight `[outs, in1, in2]`, x1 `[n, in1]` and x2 `[n, in2]`
+--- weight `[outs, in1, in2]`, x1 `[…, in1]` and x2 `[…, in2]`, the answer
+--- `[…, outs]`
 fn bilinear[x1, x2, w, b = 0.0]
     outs = w.shape[0]
     in1 = w.shape[1]
@@ -343,10 +353,11 @@ fn bilinear[x1, x2, w, b = 0.0]
     --- each output's x1ᵀ · w[k] · x2, the sum over in2 of (x1 · w[k]) .* x2,
     --- joined as columns
     y = math.reshape[math.sum[(a * math.reshape[narrow[w, 0, 0, 1], in1, in2]) .* c, 1], n, 1]
-    for k in range[1, outs]
-        wk = math.reshape[narrow[w, 0, k, 1], in1, in2]
+    for o in range[1, outs]
+        wk = math.reshape[narrow[w, 0, o, 1], in1, in2]
         y = concat[y, math.reshape[math.sum[(a * wk) .* c, 1], n, 1], axis = 1]
-    return y + b
+    y = y + _one_each[b, outs, 'bilinear: the bias', 'outputs']
+    return shapes.laid[math.flatten[y], push[slice[s1, 0, k], outs]]
 
 --- embedding[ids, w]: the rows of w at the ids (whole numbers from 0), laid
 --- like the ids with the row's width last
@@ -387,6 +398,14 @@ fn _trailing[x, shape]
         halt['the normalized shape `str[shape]` is not the last axes of x `str[s]`']
     return shapes.product[last]
 
+--- a normalization's weight or bias as given: laid as the normalized shape,
+--- or one number for all
+fn _laid_as[given, shape, what]
+    s = (math.zeros[1] + given).shape
+    if shapes.product[s] ne 1 and not (s eq windows.listed[shape, 'the normalized shape'])
+        halt['`what` is `str[s]`: laid as the normalized shape `str[shape]`, or one number for all']
+    return given
+
 --- layer_norm[x, shape, w, b]: x over its last len(shape) axes, less their
 --- mean, over the root of their variance plus eps, scaled by w and moved
 --- by b (each of `shape`, or 1 and 0)
@@ -397,7 +416,7 @@ fn layer_norm[x, shape, w = 1.0, b = 0.0, eps = 0.00001]
     mu = _row_mean[z]
     rstd = 1.0 / math.sqrt[_row_var[z, mu] + eps]
     y = shapes.laid[math.flatten[(z - mu) .* rstd], x.shape]
-    return y .* w + b
+    return y .* _laid_as[w, shape, 'layer_norm: the weight'] + _laid_as[b, shape, 'layer_norm: the bias']
 
 --- rms_norm[x, shape, w]: x over the root of the mean of its squares over
 --- its last len(shape) axes plus eps (PyTorch's float64 epsilon unless
@@ -407,7 +426,7 @@ fn rms_norm[x, shape, w = 1.0, eps = 0.0000000000000002220446049250313]
     rows = len[math.flatten[x]] / width
     z = math.reshape[x, rows, width]
     scale = 1.0 / math.sqrt[math.reshape[math.mean[z .* z, 1], rows, 1] + eps]
-    return shapes.laid[math.flatten[z .* scale], x.shape] .* w
+    return shapes.laid[math.flatten[z .* scale], x.shape] .* _laid_as[w, shape, 'rms_norm: the weight']
 
 --- the shape that lays a channel's numbers `[c]` along axis 1 of a tensor
 --- of `axes` axes
@@ -462,7 +481,7 @@ fn batch_norm[x, running_mean, running_var, w = 1.0, b = 0.0, training = false, 
         halt['batch_norm: running_mean and running_var hold a number for each of the `c` channels of x `str[s]`']
     invstd = 1.0 / math.sqrt[v + eps]
     y = (x - shapes.laid[math.flatten[mu], laid]) .* shapes.laid[math.flatten[invstd], laid]
-    return y .* shapes.laid[math.flatten[math.zeros[c] + w], laid] + shapes.laid[math.flatten[math.zeros[c] + b], laid]
+    return y .* shapes.laid[_one_each[w, c, 'the weight', 'channels'], laid] + shapes.laid[_one_each[b, c, 'the bias', 'channels'], laid]
 
 --- group_norm[x, groups]: x `[N, C, …]` normalized over each group of
 --- C / groups channels and every other axis, then scaled and moved per
@@ -478,7 +497,7 @@ fn group_norm[x, groups, w = 1.0, b = 0.0, eps = 0.00001]
     mu = _row_mean[z]
     y = shapes.laid[math.flatten[(z - mu) .* (1.0 / math.sqrt[_row_var[z, mu] + eps])], s]
     laid = _channels[c, len[s]]
-    return y .* shapes.laid[math.flatten[math.zeros[c] + w], laid] + shapes.laid[math.flatten[math.zeros[c] + b], laid]
+    return y .* shapes.laid[_one_each[w, c, 'the weight', 'channels'], laid] + shapes.laid[_one_each[b, c, 'the bias', 'channels'], laid]
 
 --- instance_norm[x]: each channel of each item of x `[N, C, …]` over its
 --- own numbers
@@ -582,8 +601,8 @@ fn smooth_l1_loss[x, target, reduction = 'mean', beta = 1.0]
     return _reduce[_smooth_l1[math.flatten[math.abs[x - target]], beta], reduction, 'smooth_l1_loss']
 
 fn _smooth_l1[z, beta]
-    if beta lt 0.0
-        halt['smooth_l1_loss: beta is `beta`, below 0']
+    if not (beta gte 0.0)
+        halt['smooth_l1_loss: beta is `beta`, not 0 or above']
     if beta eq 0.0
         return z
     near = z lt beta
@@ -606,7 +625,7 @@ fn huber_loss[x, target, reduction = 'mean', delta = 1.0]
     return _reduce[_huber[math.flatten[math.abs[x - target]], delta], reduction, 'huber_loss']
 
 fn _huber[z, delta]
-    if delta lte 0.0
+    if not (delta gt 0.0)
         halt['huber_loss: delta is `delta`, not above 0']
     near = z lt delta
     q = _held_to[near, z]
@@ -716,7 +735,7 @@ fn _nll[m, t, weight, ignore_index]
     n = m.shape[0]
     c = m.shape[1]
     at = _classes_or_ignored[t, n, c, ignore_index]
-    terms = -_picked[m, at] .* (math.zeros[c] + weight)[at]
+    terms = -_picked[m, at] .* _one_each[weight, c, 'the weight', 'classes'][at]
     return math.where[t eq ignore_index, math.zeros[n], terms]
 
 --- the rows' terms reduced, a mean over the weights of the rows' classes.
@@ -730,7 +749,7 @@ fn _reduce_rows[terms, t, c, weight, ignore_index, reduction, name]
     ignored = t eq ignore_index
     if math.sum[math.where[ignored, math.zeros[n], math.ones[n]]] eq 0.0
         return math.sum[terms] * 0.0 + math.nan
-    w = (math.zeros[c] + weight)[_classes_or_ignored[t, n, c, ignore_index]]
+    w = _one_each[weight, c, 'the weight', 'classes'][_classes_or_ignored[t, n, c, ignore_index]]
     return math.sum[terms] / math.sum[math.where[ignored, math.zeros[n], w]]
 
 --- cross_entropy: the negative log-softmax of each row's scores at its
@@ -766,14 +785,14 @@ fn _ce_of_probabilities[logp, p, weight, share]
     q = p
     if share gt 0.0
         q = p * (1.0 - share) + share / float[c]
-    return -math.sum[logp .* q .* math.reshape[math.zeros[c] + weight, 1, c], 1]
+    return -math.sum[logp .* q .* math.reshape[_one_each[weight, c, 'the weight', 'classes'], 1, c], 1]
 
 fn _ce_of_classes[logp, t, weight, ignore_index, share]
     nll = _nll[logp, t, weight, ignore_index]
     if share eq 0.0
         return nll
     c = logp.shape[1]
-    even = -math.sum[logp .* math.reshape[math.zeros[c] + weight, 1, c], 1]
+    even = -math.sum[logp .* math.reshape[_one_each[weight, c, 'the weight', 'classes'], 1, c], 1]
     return nll * (1.0 - share) + math.where[t eq ignore_index, math.zeros[len[t]], even] * (share / float[c])
 
 --- x · ln(y), 0 where x is 0
@@ -873,9 +892,12 @@ fn hinge_embedding_loss_each[x, y, margin = 1.0]
 fn hinge_embedding_loss[x, y, margin = 1.0, reduction = 'mean']
     return _reduce[math.flatten[hinge_embedding_loss_each[x, y, margin]], reduction, 'hinge_embedding_loss']
 
---- soft_margin_loss: ln(1 + exp(−y · x))
+--- soft_margin_loss: ln(1 + exp(−y · x)), y broadcasting to x
 fn soft_margin_loss_each[x, y]
-    return math.log1p[math.exp[-y .* x]]
+    z = -y .* x
+    if not (z.shape eq x.shape)
+        halt['soft_margin_loss: x is `str[x.shape]` and the target `str[y.shape]`, which holds more than one for a number of x']
+    return math.log1p[math.exp[z]]
 
 fn soft_margin_loss[x, y, reduction = 'mean']
     return _reduce[math.flatten[soft_margin_loss_each[x, y]], reduction, 'soft_margin_loss']
@@ -886,7 +908,7 @@ fn multilabel_soft_margin_loss_each[x, y, weight = 1.0]
     m = _items[math.flatten[x], x.shape]
     t = _items[math.flatten[y], y.shape]
     c = m.shape[1]
-    terms = -(t .* logsigmoid[m] + (1.0 - t) .* logsigmoid[-m]) .* math.reshape[math.zeros[c] + weight, 1, c]
+    terms = -(t .* logsigmoid[m] + (1.0 - t) .* logsigmoid[-m]) .* math.reshape[_one_each[weight, c, 'the weight', 'classes'], 1, c]
     return _per_item[math.sum[terms, 1] / float[c], x.shape]
 
 fn multilabel_soft_margin_loss[x, y, weight = 1.0, reduction = 'mean']
@@ -947,7 +969,7 @@ fn multi_margin_loss_each[x, y, p = 1, margin = 1.0, weight = 1.0]
     if p eq 2
         gap = gap .* gap
     others = 1.0 - math.onehot[t, c]
-    w = math.reshape[(math.zeros[c] + weight)[t], n, 1]
+    w = math.reshape[_one_each[weight, c, 'the weight', 'classes'][t], n, 1]
     return math.sum[gap .* others .* w, 1] / float[c]
 
 fn multi_margin_loss[x, y, p = 1, margin = 1.0, weight = 1.0, reduction = 'mean']
@@ -999,8 +1021,8 @@ fn _conv[x, w, b, d, stride, padding, dilation, groups, what]
 --- a weight laid flat `[outs, c / groups, kernel]`, answered flat `[n,
 --- outs, windows]` (a model's layers hand their numbers on flat)
 fn conv_flat[v, n, c, sizes, wv, outs, kernel, b, stride, pads, dilation, groups, what]
-    if groups lt 1 or c % groups ne 0 or outs % groups ne 0
-        halt['`what`: `c` channels in and `outs` out must each be a multiple of groups=`groups`']
+    if groups lt 1 or c lt 1 or outs lt 1 or c % groups ne 0 or outs % groups ne 0
+        halt['`what`: `c` channels in and `outs` out must each be 1 or more, and a multiple of groups=`groups`']
     at = windows.outs[sizes, kernel, stride, pads, dilation, what]
     t = windows.table[sizes, kernel, stride, pads.low, dilation, at]
     count = shapes.product[at]
@@ -1014,7 +1036,7 @@ fn conv_flat[v, n, c, sizes, wv, outs, kernel, b, stride, pads, dilation, groups
     y = _conv_group[xp, t, n, c, plane, wv, 0, cg, og, taps]
     for g in range[1, groups]
         y = concat[y, _conv_group[xp, t, n, c, plane, wv, g, cg, og, taps], axis = 1]
-    y = y + (math.zeros[outs] + b)
+    y = y + _one_each[b, outs, '`what`: the bias', 'channels out']
     return math.flatten[math.flatten[y][windows.channels_first[n, count, outs]]]
 
 fn _conv_group[xp, t, n, c, plane, wv, g, cg, og, taps]
@@ -1078,8 +1100,8 @@ fn transposed_sizes[sizes, kernel, stride, padding, output_padding, dilation, wh
 --- convolution of a batch laid flat `[n, c, sizes]` with a weight laid flat
 --- `[c, outs / groups, kernel]`, answered flat `[n, outs, …]`
 fn conv_transpose_flat[v, n, c, sizes, wv, outs, kernel, b, stride, padding, output_padding, dilation, groups, what]
-    if groups lt 1 or c % groups ne 0 or outs % groups ne 0
-        halt['`what`: `c` channels in and `outs` out must each be a multiple of groups=`groups`']
+    if groups lt 1 or c lt 1 or outs lt 1 or c % groups ne 0 or outs % groups ne 0
+        halt['`what`: `c` channels in and `outs` out must each be 1 or more, and a multiple of groups=`groups`']
     at = transposed_sizes[sizes, kernel, stride, padding, output_padding, dilation, what]
     t = windows.table[at, kernel, stride, padding, dilation, sizes]
     count = shapes.product[sizes]
@@ -1093,7 +1115,7 @@ fn conv_transpose_flat[v, n, c, sizes, wv, outs, kernel, b, stride, padding, out
     y = _transposed_group[v, n, c, count, wv, 0, cg, og, taps, f, plane]
     for g in range[1, groups]
         y = concat[y, _transposed_group[v, n, c, count, wv, g, cg, og, taps, f, plane], axis = 1]
-    bias = math.zeros[outs] + b
+    bias = _one_each[b, outs, '`what`: the bias', 'channels out']
     rows = math.reshape[y, n * outs, plane] + math.reshape[bias[windows.channel_of_rows[n, outs]], n * outs, 1]
     return math.flatten[rows]
 
@@ -1635,14 +1657,15 @@ fn _spread[w, at, a]
 struct State [h, c]
 
 --- a step's gates: rows · wᵀ + b, the rows of a matrix or one vector
-fn _gates[rows, w, b]
+fn _gates[rows, w, b, what]
     ins = w.shape[1]
-    return math.reshape[rows, len[math.flatten[rows]] / ins, ins] * math.transpose[w] + b
+    return math.reshape[rows, len[math.flatten[rows]] / ins, ins] * math.transpose[w] + _one_each[b, w.shape[0], '`what`: a bias', 'rows of its weight']
 
 --- refuse a cell's step whose input `[n, ins]` or state `[n, hidden]`, or
---- one vector of each, is not of the width its weight takes, or whose
---- state has other than a row for each of the input's
-fn _step_fits[x, h, w_ih, w_hh, what]
+--- one vector of each, is not of the width its weight takes, whose state
+--- has other than a row for each of the input's, or whose weights have
+--- other than the state's width of rows for each of the cell's `gates`
+fn _step_fits[x, h, w_ih, w_hh, gates, what]
     xs = x.shape
     hs = h.shape
     ins = w_ih.shape[1]
@@ -1653,6 +1676,8 @@ fn _step_fits[x, h, w_ih, w_hh, what]
         halt['`what`: the state is `str[hs]`, and its weight takes rows of `hidden`']
     if shapes.product[xs] / ins ne shapes.product[hs] / hidden
         halt['`what`: the input is `str[xs]` and the state `str[hs]`, which takes a row for each of its']
+    if w_ih.shape[0] ne gates * hidden or w_hh.shape[0] ne gates * hidden
+        halt['`what`: the weights are `str[w_ih.shape]` and `str[w_hh.shape]`, and a state of `hidden` takes `gates * hidden` rows in each']
 
 --- a matrix's columns from `start`, `count` of them
 fn _cols[mat, start, count]
@@ -1665,22 +1690,22 @@ fn _cols[mat, start, count]
 --- `[n, hidden]`, the weights `[hidden, ins]` and `[hidden, hidden]`
 --- (torch.rnn_tanh_cell, nn.RNNCell); rnn_relu_cell with relu
 fn rnn_tanh_cell[x, h, w_ih, w_hh, b_ih = 0.0, b_hh = 0.0]
-    _step_fits[x, h, w_ih, w_hh, 'rnn_tanh_cell']
-    return math.tanh[_gates[h, w_hh, b_hh] + _gates[x, w_ih, b_ih]]
+    _step_fits[x, h, w_ih, w_hh, 1, 'rnn_tanh_cell']
+    return math.tanh[_gates[h, w_hh, b_hh, 'rnn_tanh_cell'] + _gates[x, w_ih, b_ih, 'rnn_tanh_cell']]
 
 fn rnn_relu_cell[x, h, w_ih, w_hh, b_ih = 0.0, b_hh = 0.0]
-    _step_fits[x, h, w_ih, w_hh, 'rnn_relu_cell']
-    return relu[_gates[h, w_hh, b_hh] + _gates[x, w_ih, b_ih]]
+    _step_fits[x, h, w_ih, w_hh, 1, 'rnn_relu_cell']
+    return relu[_gates[h, w_hh, b_hh, 'rnn_relu_cell'] + _gates[x, w_ih, b_ih, 'rnn_relu_cell']]
 
 --- lstm_cell[x, h, c, w_ih, w_hh, b_ih, b_hh]: one step of a long
 --- short-term memory (torch.lstm_cell, nn.LSTMCell): the gates i, f, g, o
 --- of h · w_hhᵀ + b_hh + x · w_ihᵀ + b_ih, then c′ = f·c + i·g and h′ =
 --- o·tanh(c′); the weights `[4·hidden, ins]` and `[4·hidden, hidden]`
 fn lstm_cell[x, h, c, w_ih, w_hh, b_ih = 0.0, b_hh = 0.0]
-    _step_fits[x, h, w_ih, w_hh, 'lstm_cell']
-    _step_fits[x, c, w_ih, w_hh, 'lstm_cell']
+    _step_fits[x, h, w_ih, w_hh, 4, 'lstm_cell']
+    _step_fits[x, c, w_ih, w_hh, 4, 'lstm_cell']
     hidden = w_hh.shape[1]
-    gates = _gates[h, w_hh, b_hh] + _gates[x, w_ih, b_ih]
+    gates = _gates[h, w_hh, b_hh, 'lstm_cell'] + _gates[x, w_ih, b_ih, 'lstm_cell']
     return lstm_step[gates, math.reshape[c, len[math.flatten[c]] / hidden, hidden]]
 
 --- lstm_step[gates, c]: an LSTM's step from its gates `[n, 4·hidden]` and
@@ -1699,9 +1724,9 @@ fn lstm_step[gates, c]
 --- gates added, n = tanh(x's + r·h's), h′ = (h − n)·z + n; the weights
 --- `[3·hidden, ins]` and `[3·hidden, hidden]`
 fn gru_cell[x, h, w_ih, w_hh, b_ih = 0.0, b_hh = 0.0]
-    _step_fits[x, h, w_ih, w_hh, 'gru_cell']
+    _step_fits[x, h, w_ih, w_hh, 3, 'gru_cell']
     hidden = w_hh.shape[1]
-    return gru_step[_gates[x, w_ih, b_ih], _gates[h, w_hh, b_hh], math.reshape[h, len[math.flatten[h]] / hidden, hidden]]
+    return gru_step[_gates[x, w_ih, b_ih, 'gru_cell'], _gates[h, w_hh, b_hh, 'gru_cell'], math.reshape[h, len[math.flatten[h]] / hidden, hidden]]
 
 --- gru_step[gi, gh, h]: a GRU's step from x's gates and h's
 fn gru_step[gi, gh, h]
@@ -2086,7 +2111,7 @@ fn multi_head_attention_forward[query, key, value, embed_dim_to_check, num_heads
     if not (slice[kd, 0, len[kd] - 1] eq slice[vd, 0, len[vd] - 1])
         halt['key shape `str[kd]` does not match value shape `str[vd]`']
     none = math.zeros[0]
-    pr = Projections[none, math.flatten[math.zeros[3 * emb] + in_proj_bias], none, none, none, _given_or_none[bias_k, emb, 3], _given_or_none[bias_v, emb, 3], math.flatten[out_proj_weight], math.flatten[math.zeros[emb] + out_proj_bias]]
+    pr = Projections[none, _one_each[in_proj_bias, 3 * emb, 'in_proj_bias', 'features of q, k and v'], none, none, none, _given_or_none[bias_k, emb, 3], _given_or_none[bias_v, emb, 3], math.flatten[out_proj_weight], _one_each[out_proj_bias, emb, 'out_proj_bias', 'features']]
     if use_separate_proj_weight
         pr.q_w = math.flatten[math.zeros[1] + q_proj_weight]
         pr.k_w = math.flatten[math.zeros[1] + k_proj_weight]
