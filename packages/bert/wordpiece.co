@@ -219,7 +219,8 @@ fn pieces[tk, text]
     return out
 
 --- ids[tk, text, most]: a text's ids as a model reads them: `[CLS]`, its
---- pieces, `[SEP]`; at most `most` ids, the pieces past them dropped
+--- pieces, `[SEP]`; at most `most` ids, the pieces past them dropped (the
+--- two around them stay)
 fn ids[tk, text, most = 512]
     out = [tk.cls]
     for id in pieces[tk, text]
@@ -227,11 +228,14 @@ fn ids[tk, text, most = 512]
             out = push[out, id]
     return push[out, tk.sep]
 
---- shown[tk, ids]: the pieces of ids, a space between them
+--- shown[tk, ids]: the pieces of ids, a space between them; an id the
+--- vocabulary has no piece for stops the program
 fn shown[tk, given]
     out = ['']
     out = slice[out, 0, 0]
     for id in given
+        if id lt 0 or id gte len[tk.words]
+            halt['wordpiece: an id is from 0 to `len[tk.words] - 1`, one for each piece of the vocabulary, got `id`']
         out = push[out, tk.words[id]]
     return join[out, ' ']
 

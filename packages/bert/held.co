@@ -77,6 +77,24 @@ test the_encoder_is_bertmodels[]
     e.shape eq [3, 16]
     math.abs[math.sum[e .* e] - 3.0] lt 0.000000001
 
+--- ids and a mask that do not go together, and a text of more pieces than
+--- the encoder has positions for, are said by name: a mask laid the other
+--- way round had answered other numbers
+test what_an_encoder_cannot_read_is_said[]
+    main._unfit[4, 16, 64, [2, 3], [2, 3]] eq ''
+    main._unfit[4, 16, 64, [2, 64], [2, 64]] eq ''
+    main._unfit[4, 16, 64, [2, 3], [3, 2]] eq 'the mask says of each id whether it is read: ids is [2, 3] and the mask [3, 2]'
+    main._unfit[4, 16, 64, [2, 3], [1, 3]] ne ''
+    main._unfit[4, 16, 64, [3], [3]] eq 'ids is a batch of texts, [texts, pieces], and has 1 axes'
+    main._unfit[4, 16, 64, [0, 0], [0, 0]] eq 'ids [0, 0] holds no pieces'
+    main._unfit[4, 16, 64, [1, 65], [1, 65]] eq 'a text of 65 pieces is longer than the 64 positions this encoder knows: hand wordpiece.batch most = 64'
+    main._unfit[3, 16, 64, [2, 3], [2, 3]] eq 'the width 16 is no multiple of the heads 3'
+    main._unfit[0, 16, 64, [2, 3], [2, 3]] ne ''
+    --- a text whose mask holds no 1 has the mean 0, not NaN
+    net = main.load['packages/bert/reference/data/tiny']
+    none = main.sentence[net, math.tensor[[[101, 102]]], math.tensor[[[0.0, 0.0]]], pool = 'mean']
+    math.max[math.abs[none]] eq 0.0
+
 --- a checkpoint as the first ones were saved: `bert.` before each name, a
 --- norm's gamma and beta, no layer_norm_eps
 test a_first_checkpoint_is_read_by_its_names[]

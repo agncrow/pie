@@ -52,6 +52,11 @@ to 1e-9. BAAI/bge-small-en-v1.5 (twelve layers, 384 wide) read from its
 checkpoint answers what PyTorch answers in float64 to 1e-14, and what it
 answers in the file's own float32 to 1e-7.
 
+A text of more pieces than the encoder has positions for (512 in most
+checkpoints, which is `wordpiece.batch`'s own `most`), a mask that is not
+the ids' size and a tensor the checkpoint lacks stop the program with words
+that say so.
+
 What it does not do:
 
 - **Train the encoder.** Its numbers are the checkpoint's tensors by name,

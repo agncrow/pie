@@ -42,7 +42,7 @@ fn load[dir]
         halt['bert: `dir`/model.safetensors holds no embeddings.word_embeddings.weight']
     if '`prefix`embeddings.LayerNorm.gamma' in state
         state = _renamed[state]
-    return Bert[int[cfg.num_hidden_layers], int[cfg.num_attention_heads], int[cfg.hidden_size], _eps[cfg], prefix, state]
+    return Bert[_whole[cfg, 'num_hidden_layers', 12], _whole[cfg, 'num_attention_heads', 12], _whole[cfg, 'hidden_size', 768], _eps[cfg], prefix, state]
 
 --- a config.json that says something else than what is run here stops the
 --- program; one that says nothing (the first checkpoints' do not) is taken
@@ -51,6 +51,13 @@ fn _only[cfg, dir, name, want]
     if said.ok
         if str[said] ne want
             halt['bert: `dir`/config.json says `name` is `said`, and only `want` is run here']
+
+--- a whole number of config.json, BertConfig's own where it says none
+fn _whole[cfg, name, own]
+    said = cfg[name]
+    if not said.ok
+        return own
+    return int[said]
 
 --- the norms' epsilon, BertConfig's own where config.json says none
 fn _eps[cfg]
@@ -67,31 +74,56 @@ fn _renamed[state]
         out[replace[replace[name, 'LayerNorm.gamma', 'LayerNorm.weight'], 'LayerNorm.beta', 'LayerNorm.bias']] = state[name]
     return out
 
+--- a tensor by BertModel's name; one the checkpoint lacks (a sentence
+--- encoder's often has no pooler) stops the program
+fn _tensor[b, name]
+    whole = '`b.prefix``name`'
+    if whole not in b.state
+        halt['bert: the checkpoint holds no `whole`']
+    return b.state[whole]
+
 fn _mat[b, name]
-    t = b.state['`b.prefix``name`']
+    t = _tensor[b, name]
     return m.reshape[t, t.shape[0], t.shape[1]]
 
 fn _vec[b, name]
-    return m.flatten[b.state['`b.prefix``name`']]
+    return m.flatten[_tensor[b, name]]
 
 fn _norm[b, x, name]
     return F.layer_norm[x, [b.width], _vec[b, '`name`.weight'], _vec[b, '`name`.bias'], b.eps]
 
+--- why an encoder of `heads` heads, `width` wide, with `most` positions,
+--- cannot read ids and a mask of these sizes, or ''
+fn _unfit[heads, width, most, dims, on]
+    if heads lt 1 or width % heads ne 0
+        return 'the width `width` is no multiple of the heads `heads`'
+    if len[dims] ne 2
+        return 'ids is a batch of texts, [texts, pieces], and has `len[dims]` axes'
+    if str[on] ne str[dims]
+        return 'the mask says of each id whether it is read: ids is `str[dims]` and the mask `str[on]`'
+    if dims[0] lt 1 or dims[1] lt 1
+        return 'ids `str[dims]` holds no pieces'
+    if dims[1] gt most
+        return 'a text of `dims[1]` pieces is longer than the `most` positions this encoder knows: hand wordpiece.batch most = `most`'
+    return ''
+
 --- the stream of every piece `[texts · pieces, width]` after the last layer
 fn _stream[b, ids, mask]
+    positions = _mat[b, 'embeddings.position_embeddings.weight']
+    why = _unfit[b.heads, b.width, positions.shape[0], ids.shape, mask.shape]
+    if why ne ''
+        halt['bert: `why`']
     n = ids.shape[0]
     t = ids.shape[1]
     w = b.width
     d = w / b.heads
-    if d * b.heads ne w
-        halt['bert: the width `w` is no multiple of the heads `b.heads`']
     at = [0.0]
     at = slice[at, 0, 0]
     for i in range[n]
         for j in range[t]
             at = push[at, float[j]]
     kinds = _mat[b, 'embeddings.token_type_embeddings.weight']
-    x = F.embedding[m.flatten[ids], _mat[b, 'embeddings.word_embeddings.weight']] + F.embedding[m.tensor[at], _mat[b, 'embeddings.position_embeddings.weight']] + slice[kinds, 0, 1]
+    x = F.embedding[m.flatten[ids], _mat[b, 'embeddings.word_embeddings.weight']] + F.embedding[m.tensor[at], positions] + slice[kinds, 0, 1]
     x = _norm[b, x, 'embeddings.LayerNorm']
     --- a piece that is padding is read by no piece
     away = m.reshape[(mask - 1.0) * 1000000000.0, n, 1, t]
@@ -150,7 +182,9 @@ fn sentence[b, ids, mask, pool = 'cls', unit = true]
     out = _first[b, x, n, t]
     if pool eq 'mean'
         rows = m.reshape[m.flatten[mask], n * t, 1]
-        out = m.sum[m.reshape[x .* rows, n, t, b.width], 1] ./ m.reshape[m.sum[mask, 1], n, 1]
+        --- (a text whose mask holds no 1 has the mean 0, as
+        --- sentence-transformers' has)
+        out = m.sum[m.reshape[x .* rows, n, t, b.width], 1] ./ m.reshape[m.clip[m.sum[mask, 1], 0.000000001, m.inf], n, 1]
     else
         if pool ne 'cls'
             halt['bert: pool is cls or mean, not `pool`']
