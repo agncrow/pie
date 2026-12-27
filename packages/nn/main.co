@@ -85,23 +85,27 @@ fn embedding[count, dim]
     return _leaf['embedding', count * dim, [count, dim], [0.0], '', [false]]
 
 --- layer_norm[shape]: each item over its last len(shape) axes, scaled and
---- moved per number when affine (nn.LayerNorm)
+--- moved per number when affine (nn.LayerNorm); an int is the last axis's
+--- size
 fn layer_norm[shape, eps = 0.00001, affine = true, bias = true]
-    n = shapes.product[shape]
+    sizes = windows.listed[shape, 'normalized_shape']
+    n = shapes.product[sizes]
     own = 0
     if affine
         own = n
         if bias
             own = 2 * n
-    return _leaf['layer_norm', own, shape, [eps], '', [affine, bias]]
+    return _leaf['layer_norm', own, sizes, [eps], '', [affine, bias]]
 
 --- rms_norm[shape]: each item over the root mean square of its last
---- len(shape) axes, scaled per number when affine (nn.RMSNorm)
+--- len(shape) axes, scaled per number when affine (nn.RMSNorm); an int is
+--- the last axis's size
 fn rms_norm[shape, eps = 0.0000000000000002220446049250313, affine = true]
+    sizes = windows.listed[shape, 'normalized_shape']
     own = 0
     if affine
-        own = shapes.product[shape]
-    return _leaf['rms_norm', own, shape, [eps], '', [affine]]
+        own = shapes.product[sizes]
+    return _leaf['rms_norm', own, sizes, [eps], '', [affine]]
 
 --- batch_norm[features]: each channel (axis 1) over the batch's mean and
 --- variance in training, over the running ones it keeps otherwise
@@ -784,6 +788,8 @@ fn _unfit[layer, dims]
         return 'linear: input.size(-1) must be equal to in_features. Expected `layer.ints[0]`, got `shown`'
     if f eq 'layer_norm' or f eq 'rms_norm'
         axes = len[layer.ints]
+        if axes eq 0
+            return '`f`: normalized_shape names one axis or more, and this one is []'
         if k lt axes or not (slice[dims, k - axes, k] eq layer.ints)
             return '`f`: given normalized_shape `str[layer.ints]`, the input ends in those axes, and this one is `shown`'
     if f eq 'flatten' and shapes.axis_of[dims, layer.ints[0]] gt shapes.axis_of[dims, layer.ints[1]]
@@ -838,7 +844,7 @@ fn _run[layer, theta, v, dims, noise]
         ins = layer.ints[0]
         outs = layer.ints[1]
         w = m.reshape[_numbers[theta, at, outs * ins], outs, ins]
-        x = m.reshape[v, len[v] / ins, ins]
+        x = m.reshape[v, shapes.product[slice[dims, 0, len[dims] - 1]], ins]
         if layer.flags[0]
             return m.flatten[functional.linear[x, w, _numbers[theta, at + outs * ins, outs]]]
         return m.flatten[functional.linear[x, w]]

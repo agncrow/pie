@@ -153,6 +153,9 @@ refusal('layer_norm_no_shape', 'F.layer_norm[math.ones[3, 4], []]', 'the normali
 refusal('rms_norm_shape', 'F.rms_norm[math.ones[3, 4], [3]]', 'the normalized shape [3] is not the last axes of x [3, 4]', lambda: F.rms_norm(torch.ones(3, 4), [3]))
 refusal('batch_norm_one_value', 'F.batch_norm[math.ones[1, 3], math.zeros[3], math.ones[3], training = true]', 'batch_norm: expected more than 1 value per channel when training, got input size [1, 3]', lambda: F.batch_norm(torch.ones(1, 3), torch.zeros(3), torch.ones(3), training=True))
 refusal('group_norm_one_value', 'F.group_norm[math.ones[1, 6], 6]', 'group_norm: expected more than 1 value per channel when training, got input size [1, 6]', lambda: F.group_norm(torch.ones(1, 6), 6))
+refusal('batch_norm_statistics', 'F.batch_norm[math.ones[2, 3], math.zeros[2], math.ones[2]]', 'batch_norm: running_mean and running_var hold a number for each of the 3 channels of x [2, 3]', lambda: F.batch_norm(torch.ones(2, 3), torch.zeros(2), torch.ones(2)))
+refusal('group_norm_below', 'F.group_norm[math.ones[2, 6], -1]', 'group_norm: 6 channels do not split into -1 groups', lambda: F.group_norm(torch.ones(2, 6), -1))
+refusal('adaptive_below', 'F.adaptive_avg_pool1d[math.ones[1, 1, 6], -1]', 'adaptive pooling: output_size is 1 or more along each axis, and it is [-1]', lambda: F.adaptive_avg_pool1d(torch.ones(1, 1, 6), -1))
 refusal('instance_norm_one_value', 'F.instance_norm[math.ones[2, 3, 1]]', 'instance_norm: expected more than 1 value per channel when training, got input size [2, 3, 1]', lambda: F.instance_norm(torch.ones(2, 3, 1)))
 
 # a cell's step of another width than its weights', or of fewer states than

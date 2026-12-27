@@ -7,7 +7,7 @@
 --- vector in the others.
 use math as m
 use nn
-use init
+use init, rng
 
 --- an input of other sizes than the layer's own is refused where PyTorch
 --- 2.8's module refuses it, and runs where it runs: a linear layer of 4
@@ -25,6 +25,7 @@ test a_layer_refuses_an_input_of_other_sizes[]
     nn._unfit[nn.layer_norm[[3, 4]], [12]] ne ''
     nn._unfit[nn.layer_norm[[3, 4], affine = false], [2, 3, 4]] eq ''
     nn._unfit[nn.rms_norm[[4]], [2, 8]] ne ''
+    nn._unfit[nn.layer_norm[[]], [2, 4]] eq 'layer_norm: normalized_shape names one axis or more, and this one is []'
     nn._unfit[nn.batch_norm[3], [4, 5]] eq 'batch_norm: expected input with 3 channels, but got 5 channels instead'
     nn._unfit[nn.batch_norm[3, affine = false], [4, 5]] ne ''
     nn._unfit[nn.eval[nn.batch_norm[1]], [4, 3]] ne ''
@@ -35,6 +36,18 @@ test a_layer_refuses_an_input_of_other_sizes[]
     nn._unfit[nn.instance_norm[3], [2, 4, 3]] eq ''
     nn._unfit[nn.instance_norm[4, affine = true], [4, 5]] eq ''
     nn._unfit[nn.instance_norm[5, affine = true], [4, 5]] ne ''
+
+--- a norm's shape is a list of sizes or the last axis's alone, and a
+--- linear layer of no inputs answers its bias, which PyTorch 2.8 draws as
+--- zeros: it had stopped on a division by zero
+test a_layer_takes_the_least_there_is[]
+    nn.layer_norm[4] eq nn.layer_norm[[4]]
+    nn.rms_norm[4] eq nn.rms_norm[[4]]
+    empty = nn.linear[0, 3]
+    nn.parameters[empty, rng.manual_seed[0]].values eq m.zeros[3]
+    out = nn.forward[empty, tensor[[1.0, 2.0, 3.0]], m.reshape[m.zeros[0], 2, 0]]
+    out.shape eq [2, 3]
+    m.flatten[out] eq [1.0, 2.0, 3.0, 1.0, 2.0, 3.0]
 
 --- options PyTorch 2.8's modules refuse when they run: a flatten from an
 --- axis back to one before it, an unflatten with two sizes to infer, an

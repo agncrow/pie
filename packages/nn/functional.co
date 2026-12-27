@@ -317,9 +317,9 @@ fn linear[x, w, b = 0.0]
     ins = w.shape[1]
     if s[len[s] - 1] ne ins
         halt['linear: x ends in `s[len[s] - 1]` features and the weight takes `ins`']
-    rows = len[math.flatten[x]] / ins
-    y = math.reshape[x, rows, ins] * math.transpose[math.reshape[w, outs, ins]] + b
-    return shapes.laid[math.flatten[y], push[slice[s, 0, len[s] - 1], outs]]
+    lead = slice[s, 0, len[s] - 1]
+    y = math.reshape[x, shapes.product[lead], ins] * math.transpose[math.reshape[w, outs, ins]] + b
+    return shapes.laid[math.flatten[y], push[lead, outs]]
 
 --- bilinear[x1, x2, w, b]: x1ᵀ · w[k] · x2 + b[k] for each output k, the
 --- weight `[outs, in1, in2]`, x1 `[n, in1]` and x2 `[n, in2]`
@@ -453,6 +453,8 @@ fn batch_norm[x, running_mean, running_var, w = 1.0, b = 0.0, training = false, 
         _more_than_one[shapes.product[s] / c, s, 'batch_norm']
         mu = batch_mean[x]
         v = batch_var[x, mu]
+    if len[math.flatten[mu]] ne c or len[math.flatten[v]] ne c
+        halt['batch_norm: running_mean and running_var hold a number for each of the `c` channels of x `str[s]`']
     invstd = 1.0 / math.sqrt[v + eps]
     y = (x - shapes.laid[math.flatten[mu], laid]) .* shapes.laid[math.flatten[invstd], laid]
     return y .* shapes.laid[math.flatten[math.zeros[c] + w], laid] + shapes.laid[math.flatten[math.zeros[c] + b], laid]
@@ -464,7 +466,7 @@ fn group_norm[x, groups, w = 1.0, b = 0.0, eps = 0.00001]
     s = x.shape
     n = s[0]
     c = s[1]
-    if c % groups ne 0
+    if groups lt 1 or c % groups ne 0
         halt['group_norm: `c` channels do not split into `groups` groups']
     _more_than_one[shapes.product[s] / groups, s, 'group_norm']
     z = math.reshape[x, n * groups, len[math.flatten[x]] / (n * groups)]

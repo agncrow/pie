@@ -397,8 +397,12 @@ fn divisors[sizes, kernel, stride, pads, at, include, override]
 --- adaptive[sizes, at]: the windows adaptive pooling reads, `at` of them
 --- along each axis: window i of an axis of s numbers from ⌊i·s/o⌋ to
 --- ⌈(i + 1)·s/o⌉ (PyTorch's start_index and end_index), the taps past a
---- window's end reading none
+--- window's end reading none. There is one window along an axis at least
+--- (PyTorch answers a tensor of no numbers where 0 are asked for)
 fn adaptive[sizes, at]
+    for o in at
+        if o lt 1
+            halt['adaptive pooling: output_size is 1 or more along each axis, and it is `str[at]`']
     d = len[sizes]
     firsts = []
     lasts = []
