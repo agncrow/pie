@@ -300,10 +300,10 @@ fn rows[t, positions]
     for k in range[1, len[dims]]
         per = per * dims[k]
         sizes = push[sizes, dims[k]]
-    if per eq 1
-        return shapes.laid[m.flatten[t[positions]], sizes]
     if len[positions] eq 0
         return shapes.laid[m.zeros[0], sizes]
+    if per eq 1
+        return shapes.laid[m.flatten[t[positions]], sizes]
     flat = m.flatten[t]
     pieces = []
     for i in positions
