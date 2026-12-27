@@ -57,6 +57,8 @@ fn pagerank[g, damping = 0.85, rounds = 100, tolerance = 0.000001]
 --- for each way it is joined to the node, and a pair for each way its two
 --- are joined (Fagiolo's count, networkx's)
 fn clustering[g, name]
+    if name not in g.index
+        return graph._lacks[name]
     i = g.index[name]
     --- how many ways each neighbour is joined to the node
     ways = map[]
@@ -197,6 +199,7 @@ test measures_a_node_by_its_paths[]
     assert[clustering[tri, 'a'] eq 1.0]
     assert[abs[clustering[tri, 'c'] - 1.0 / 3.0] lt 0.000000000001]
     assert[clustering[tri, 'd'] eq 0.0]
+    assert[not clustering[tri, 'z'].ok]
     line = graph.of_edges[[graph.Edge['a', 'b', 1.0], graph.Edge['b', 'c', 1.0], graph.Edge['c', 'd', 1.0]], false]
     b = betweenness[line]
     assert[abs[b['b'] - 2.0 / 3.0] lt 0.000000000001]

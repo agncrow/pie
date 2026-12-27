@@ -14,8 +14,12 @@ struct Tree [edges, weight]
 struct Link [a, b, weight]
 
 --- the shortest distance to every node from `start`, by the weights; a
---- weight below zero (or NaN) on the way is an error of kind 'graph'
+--- weight below zero (or NaN) on the way is an error of kind 'graph', as is
+--- a `start` the graph lacks
 fn dijkstra[g, start]
+    if start not in g.index
+        return graph._lacks[start]
+    s = g.index[start]
     n = len[g.names]
     dist = for i in range[n]
         -1.0
@@ -23,7 +27,6 @@ fn dijkstra[g, start]
         -1
     done = for i in range[n]
         false
-    s = g.index[start]
     dist[s] = 0.0
     --- (the nodes reached wait in a queue, the nearest first and of those as
     --- near the first reached, so of paths as short as each other the one
@@ -48,16 +51,22 @@ fn dijkstra[g, start]
     return Reach[g.names, g.index, dist, prev]
 
 --- the distance a search found to a node; an error of kind 'graph' where
---- it was not reached
+--- it was not reached, or the graph lacks the name
 fn distance[r, name]
-    d = r.distance[r.index[name]]
+    if name not in r.index
+        return graph._lacks[name]
+    i = r.index[name]
+    d = r.distance[i]
     if d lt 0.0
         return error['graph: `name` is not reached', 'graph']
     return d
 
 --- the names along the shortest path to a node, from the start; empty
---- where it was not reached
+--- where it was not reached, an error of kind 'graph' where the graph lacks
+--- the name
 fn path[r, name]
+    if name not in r.index
+        return graph._lacks[name]
     i = r.index[name]
     if r.distance[i] lt 0.0
         return []
@@ -134,6 +143,9 @@ test reaches_by_the_weights[]
     assert[path[r, 'd'] eq ['a', 'b', 'c', 'd']]
     assert[not distance[r, 'e'].ok]
     assert[path[r, 'e'] eq []]
+    --- (a name the graph lacks had stopped the program)
+    assert[distance[r, 'z'].reason eq 'graph: there is no node z']
+    assert[not path[r, 'z'].ok and not dijkstra[g, 'z'].ok]
 
 --- the tree keeps the two lightest edges of a triangle, and a forest
 --- where the graph is in pieces

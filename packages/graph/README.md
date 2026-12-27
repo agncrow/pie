@@ -31,7 +31,8 @@ takes the new weight and keeps its place. Inside, a node has an index,
 the order it was added in, and a list of `Arc[to, weight]` in the order
 its edges were added, so a walk visits neighbours in that order, as
 networkx does. `of_edges` takes many edges at once; `add` looks through
-a node's arcs for each.
+a node's arcs for each. Asked about a name it lacks, a graph answers an
+error of kind `'graph'`.
 
 | File | Function | Answer |
 |------|----------|--------|

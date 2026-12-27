@@ -4,8 +4,8 @@
 --- connected ones and the topological order read it. A node is named by
 --- text and has an index, the order it was added in; its arcs keep the
 --- order they were added in, so a walk visits neighbours as networkx does
---- given the same edges. The answers agree with networkx's (the README
---- says how).
+--- given the same edges. A name the graph lacks is an error of kind
+--- 'graph'. The answers agree with networkx's (the README says how).
 
 --- an arc to the node at `to`, by index
 struct Arc [to, weight]
@@ -31,6 +31,10 @@ fn add_node[g, name]
     g.names = push[g.names, name]
     g.arcs = push[g.arcs, []]
     return g
+
+--- the answer about a name the graph lacks
+fn _lacks[name]
+    return error['graph: there is no node `name`', 'graph']
 
 --- where the arc from `i` to `j` stands in its row, −1 where there is none
 fn _place[g, i, j]
@@ -111,14 +115,19 @@ fn reversed[g]
 
 --- the names a node's arcs lead to, in order
 fn neighbors[g, name]
+    if name not in g.index
+        return _lacks[name]
+    i = g.index[name]
     out = []
-    for arc in g.arcs[g.index[name]]
+    for arc in g.arcs[i]
         out = push[out, g.names[arc.to]]
     return out
 
 --- how many arcs leave a node; undirected, its degree, where an edge from
 --- it to itself counts twice, as networkx counts it
 fn degree[g, name]
+    if name not in g.index
+        return _lacks[name]
     i = g.index[name]
     n = len[g.arcs[i]]
     if not g.directed and _place[g, i, i] gte 0
@@ -127,6 +136,8 @@ fn degree[g, name]
 
 --- how many arcs reach a node
 fn in_degree[g, name]
+    if name not in g.index
+        return _lacks[name]
     i = g.index[name]
     n = 0
     for row in g.arcs
@@ -137,10 +148,12 @@ fn in_degree[g, name]
 
 --- the names reached from `start`, breadth first, in the order found
 fn bfs[g, start]
+    if start not in g.index
+        return _lacks[start]
+    s = g.index[start]
     n = len[g.names]
     seen = for i in range[n]
         false
-    s = g.index[start]
     seen[s] = true
     queue = [s]
     head = 0
@@ -173,20 +186,25 @@ fn visit[g, i, walk]
 
 --- the names reached from `start`, depth first, in the order entered
 fn dfs[g, start]
+    if start not in g.index
+        return _lacks[start]
+    s = g.index[start]
     n = len[g.names]
     seen = for i in range[n]
         false
-    w = visit[g, g.index[start], Walk[seen, []]]
+    w = visit[g, s, Walk[seen, []]]
     out = for i in w.order
         g.names[i]
     return out
 
 --- how many arcs each reached node is from `start`: a map from the name
 fn hops[g, start]
+    if start not in g.index
+        return _lacks[start]
+    s = g.index[start]
     n = len[g.names]
     dist = for i in range[n]
         -1
-    s = g.index[start]
     dist[s] = 0
     queue = [s]
     head = 0
@@ -364,6 +382,15 @@ test walks_a_graph_as_networkx_does[]
     c = components[g]
     assert[len[c] eq 2]
     assert[c[1] eq ['x', 'y']]
+
+--- a name the graph lacks had stopped the program
+test refuses_a_node_it_lacks[]
+    g = of_edges[[Edge['a', 'b', 1.0]], false]
+    lost = neighbors[g, 'z']
+    assert[not lost.ok and lost.kind eq 'graph' and lost.reason eq 'graph: there is no node z']
+    assert[not degree[g, 'z'].ok and not in_degree[g, 'z'].ok]
+    assert[not bfs[g, 'z'].ok and not dfs[g, 'z'].ok and not hops[g, 'z'].ok]
+    assert[not bfs[new[true], 'a'].ok]
 
 --- arcs one way: the in-degrees, the strongly connected pieces, the
 --- reversed graph, and a topological order — none where there is a cycle
