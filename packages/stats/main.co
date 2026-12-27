@@ -302,7 +302,8 @@ fn _ks_p[lam]
 --- distance scaled as Stephens scales it, (√n + 0.12 + 0.11/√n)·d
 --- (Numerical Recipes' `probks`): nearer the exact p for small samples
 --- than scipy's `method='asymp'`, which scales by √n, and the same as n
---- grows. NaN of no data, and against `'normal'` of data that does not vary
+--- grows. NaN of no data and of data that hold one, and against `'normal'`
+--- of data that does not vary
 fn kstest[data, dist]
     data_t = tensor[data]
     if dist ne 'normal' and dist ne 'uniform'
@@ -311,6 +312,8 @@ fn kstest[data, dist]
     if n eq 0
         return map[d = nan, p = nan]
     s = flatten[sort[data_t]]
+    if s[n - 1] ne s[n - 1]
+        return map[d = nan, p = nan]
     cdf = s * 0.0
     if dist eq 'normal'
         sd = std[s]
@@ -467,12 +470,16 @@ test a_constant_has_no_spread[]
         assert[k.d ne k.d and k.p ne k.p]
 
 --- a NaN among the values is the answer, as numpy's `median` and
---- `percentile` give it back: it sorts last, and had been counted as the
---- largest number (the median of 1, 2 and NaN was 2)
+--- `percentile` and scipy's `kstest` give it back: it sorts last, and had
+--- been counted as the largest number (the median of 1, 2 and NaN was 2),
+--- or as a 0 among the shares of a uniform (a p of 0.00002)
 test a_nan_passes_through[]
     for xs in [[1.0, 2.0, nan], [nan, 1.0, 2.0], [2.0, nan, 1.0]]
         m = median[xs]
         assert[m ne m]
+        for dist in ['uniform', 'normal']
+            k = kstest[tensor[xs] / 4.0, dist]
+            assert[k.d ne k.d and k.p ne k.p]
         for p in [0.0, 50.0, 100.0]
             q = percentile[xs, p]
             assert[q ne q]
