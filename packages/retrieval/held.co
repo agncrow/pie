@@ -118,3 +118,16 @@ test the_ranking_at_its_edges[]
     bm25.top[[], 3] eq []
     bm25.scores[bm25.build[[[], []]], ['fox']] eq [0.0, 0.0]
     bm25.scores[bm25.build[slice[[['fox']], 0, 0]], ['fox']] eq []
+
+--- what does not fit together is refused by name: a row over a shorter
+--- vocabulary had answered the cosine of what the two shared, and one idf
+--- too many was passed over
+test what_does_not_fit_is_refused[]
+    docs = [['the', 'lazy', 'dog'], ['dog', 'sleeps']]
+    lost = tfidf.cosine[[1.0], [0.6, 0.8]]
+    not lost.ok and lost.kind eq 'retrieval'
+    not tfidf.cosine[[0.6, 0.8], [1.0]].ok
+    not tfidf.weights[['dog'], ['cat', 'dog'], [1.0]].ok
+    not tfidf.weights[['dog'], ['dog'], [1.0, 2.0]].ok
+    not tfidf.rows[docs, ['cat', 'dog'], [1.0]].ok
+    tfidf.idf[docs, ['dog', 'cat', 'dog']].reason eq 'retrieval: the vocabulary names dog twice'

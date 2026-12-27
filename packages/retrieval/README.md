@@ -47,6 +47,10 @@ cells by the index a word had before the vocabulary was sorted). Summed
 plainly, or in the other order, a third of the weights differed in the
 last digit.
 
+A vocabulary that names a word twice, as many idfs as it does not have
+words, and a cosine of rows over two vocabularies are errors of kind
+`'retrieval'`.
+
 `bm25` — `build[docs]` the index: each document's words counted, the
 documents' lengths, the average length, and each word's idf,
 `ln[n - df + 0.5] - ln[df + 0.5]`,

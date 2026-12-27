@@ -4,12 +4,18 @@ use math
 use words
 
 --- The smoothed idf of each word of the vocabulary: ln[(1 + n) / (1 + df)] + 1,
---- df 0 for a word of the vocabulary no document holds
+--- df 0 for a word of the vocabulary no document holds. A vocabulary that
+--- names a word twice is an error of kind 'retrieval', as the reference
+--- refuses it
 fn idf[docs, vocabulary]
     n = float[len[docs]]
     df = words.frequencies[docs]
+    named = map[]
     out = []
     for w in vocabulary
+        if w in named
+            return error['retrieval: the vocabulary names `w` twice', 'retrieval']
+        named[w] = 1
         held = 0
         if w in df
             held = df[w]
@@ -20,8 +26,11 @@ fn idf[docs, vocabulary]
 --- text once fitted: its count of each word times the word's idf, the row
 --- divided by the root of its sum of squares — taken in the vocabulary's
 --- order with a fused multiply-add, as the reference's compiled loop
---- takes it over a transformed row
+--- takes it over a transformed row. An idf for each word of the
+--- vocabulary is wanted, or it is an error of kind 'retrieval'
 fn weights[toks, vocabulary, idfs]
+    if len[idfs] ne len[vocabulary]
+        return error['retrieval: `len[vocabulary]` words of the vocabulary and `len[idfs]` idfs', 'retrieval']
     raw = products[toks, vocabulary, idfs]
     total = 0.0
     for x in raw
@@ -36,6 +45,8 @@ fn weights[toks, vocabulary, idfs]
 --- documents' own (words.vocab's) is one given, which the reference leaves
 --- in its order: each row is `weights`'
 fn rows[docs, vocabulary, idfs]
+    if len[idfs] ne len[vocabulary]
+        return error['retrieval: `len[vocabulary]` words of the vocabulary and `len[idfs]` idfs', 'retrieval']
     if vocabulary ne words.vocab[docs]
         given = for d in docs
             weights[d, vocabulary, idfs]
@@ -78,8 +89,11 @@ fn scaled[raw, by]
 
 --- The cosine of two normalised rows: their dot, summed in the
 --- vocabulary's order with a fused multiply-add, as the reference's
---- sparse product sums it
+--- sparse product sums it. Rows over two vocabularies are an error of kind
+--- 'retrieval'
 fn cosine[a, b]
+    if len[a] ne len[b]
+        return error['retrieval: a cosine is of two rows over one vocabulary, got `len[a]` and `len[b]` weights', 'retrieval']
     dotted = 0.0
     for i in range[len[a]]
         dotted = fma[a[i], b[i], dotted]
