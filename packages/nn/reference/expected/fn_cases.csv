@@ -55,6 +55,12 @@ softplus_ends,ends none none none,1,1e-12,0.0 0.04858735157374206 0.974076984180
 logsigmoid_ends,ends none none none,1,1e-12,-inf -3.048587351573742 -0.4740769841801067 -0.04858735157374206 0.0 -1.125 0.5953588292640208 -0.14157775079930454 0.06521057561915433 0.0
 threshold_ends,ends none none none,1,1e-12,20.0 20.0 0.5 3.0 inf 0.0 0.0 -0.375 1.375 0.375
 hardswish_ends,ends none none none,1,1e-12,nan -0.0 0.2916666666666667 3.0 inf 0.0 0.0 -0.25 1.375 0.375
+prelu_ends,ends_up slope1 none none,2,1e-12,-1.0488 -0.1748 0.5 3.0 inf -0.39330000000000004 0.21850000000000003 -0.375 1.375 0.375 3.0625
+smooth_l1_ends,ends zeros5 none none,2,1e-12,inf 2.0 0.0625 2.0 inf 1.125 -0.625 -0.09375 1.375 0.375 -1.125 0.625 0.09375 -1.375 -0.375
+huber_ends,ends zeros5 none none,2,1e-12,inf 4.0 0.125 4.0 inf 2.25 -1.25 -0.1875 2.75 0.75 -2.25 1.25 0.1875 -2.75 -0.75
+softshrink_nan,holed none none none,0,1e-12,-1.5 0.0 nan 0.0 1.5
+hardshrink_nan,holed none none none,0,1e-12,-2.0 0.0 nan 0.0 2.0
+threshold_nan,holed none none none,0,1e-12,20.0 20.0 nan 0.5 2.0
 max_pool_part_window,line3 none none none,1,1e-12,-0.3481 1.0935 0.0 0.0 -1.125 0.0 0.0 0.625
 avg_pool_part_window,line3 none none none,1,1e-12,-0.38610000000000005 0.6016333333333334 -0.375 -0.375 -0.375 0.20833333333333334 0.20833333333333334 0.20833333333333334
 avg_pool2d_part_window,plane23 none none none,1,1e-12,0.07900000000000001 0.0918 -0.125 -0.125 -0.125 -0.02083333333333333 -0.02083333333333333 -0.02083333333333333

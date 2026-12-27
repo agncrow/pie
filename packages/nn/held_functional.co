@@ -136,6 +136,18 @@ fn applied[name, d, x1, x2, x3, x4]
         return F.threshold[x1, 0.1, 20.0]
     if name eq 'hardswish_ends'
         return F.hardswish[x1]
+    if name eq 'prelu_ends'
+        return F.prelu[x1, x2]
+    if name eq 'smooth_l1_ends'
+        return F.smooth_l1_loss_each[x1, x2, 2.0]
+    if name eq 'huber_ends'
+        return F.huber_loss_each[x1, x2, 2.0]
+    if name eq 'softshrink_nan'
+        return F.softshrink[x1]
+    if name eq 'hardshrink_nan'
+        return F.hardshrink[x1]
+    if name eq 'threshold_nan'
+        return F.threshold[x1, 0.1, 20.0]
     if name eq 'max_pool_part_window'
         return math.flatten[F.max_pool1d[a, 5, 3, ceil_mode = true]]
     if name eq 'avg_pool_part_window'

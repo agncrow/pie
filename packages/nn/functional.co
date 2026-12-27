@@ -12,7 +12,7 @@ use math as math
 use shapes, windows, single
 
 --- zeros of x's shape (its signs times 0: its rank stays known, and an
---- infinity's is 0, where x times 0 would be NaN; a NaN's stays one)
+--- infinity's or a NaN's is 0 too, where x times 0 would be NaN)
 fn _zeros_like[x]
     return math.sign[x] * 0.0
 
@@ -109,18 +109,20 @@ fn tanhshrink[x]
     return x - math.tanh[x]
 
 --- softshrink[x]: x − lambd above lambd, x + lambd below −lambd, 0 between
+--- (a NaN is between no two numbers, and stays one, as in PyTorch)
 fn softshrink[x, lambd = 0.5]
     if not (lambd gte 0.0)
         halt['softshrink: lambda must be greater or equal to 0, but found to be `lambd`']
-    return math.where[x gt lambd, x - lambd, math.where[x lt -lambd, x + lambd, _zeros_like[x]]]
+    return math.where[math.abs[x] lte lambd, _zeros_like[x], math.where[x gt 0.0, x - lambd, x + lambd]]
 
---- hardshrink[x]: x outside [−lambd, lambd], 0 within
+--- hardshrink[x]: 0 within [−lambd, lambd], x elsewhere, a NaN too
 fn hardshrink[x, lambd = 0.5]
-    return math.where[x gt lambd, x, math.where[x lt -lambd, x, _zeros_like[x]]]
+    return math.where[math.abs[x] lte lambd, _zeros_like[x], x]
 
---- threshold[x, limit, value]: x above the limit, `value` elsewhere
+--- threshold[x, limit, value]: `value` where x is no more than the limit,
+--- x elsewhere, a NaN too
 fn threshold[x, limit, value]
-    return math.where[x gt limit, x, _zeros_like[x] + value]
+    return math.where[x lte limit, _zeros_like[x] + value, x]
 
 --- hardsigmoid[x]: relu6(x + 3) / 6
 fn hardsigmoid[x]
@@ -140,14 +142,16 @@ fn hardswish[x]
 fn prelu[x, weight]
     s = x.shape
     given = math.flatten[weight]
+    --- (the slopes meet no x above 0: an infinite one would leave them 0 · ∞,
+    --- which is no gradient)
     if len[given] eq 1
-        return math.where[x gt 0.0, x, x * given[0]]
+        return math.where[x gt 0.0, x, _below[x] * given[0]]
     planes = 1
     if len[s] gt 1
         planes = s[1]
     if len[given] ne planes
         halt['prelu: `len[given]` weights, and x `str[s]` has `planes` channels']
-    return math.where[x gt 0.0, x, x .* shapes.laid[given, _channels[planes, len[s]]]]
+    return math.where[x gt 0.0, x, _below[x] .* shapes.laid[given, _channels[planes, len[s]]]]
 
 --- narrow[x, dim, start, length]: the `length` items of axis `dim` from
 --- `start`, as PyTorch's narrow (a view there, the numbers read here; the
@@ -581,7 +585,15 @@ fn _smooth_l1[z, beta]
         halt['smooth_l1_loss: beta is `beta`, below 0']
     if beta eq 0.0
         return z
-    return math.where[z lt beta, z .* z * 0.5 / beta, z - 0.5 * beta]
+    near = z lt beta
+    q = _held_to[near, z]
+    return math.where[near, q .* q * 0.5 / beta, z - 0.5 * beta]
+
+--- z where the mask holds and 0 elsewhere: what a square is taken of where
+--- only the near ones are kept, so an infinite gap has the gradient of the
+--- line it lies on (∞ · 0 is none)
+fn _held_to[mask, z]
+    return math.where[mask, z, _zeros_like[z]]
 
 --- huber_loss: 0.5 · z² where z = |x − target| is below delta,
 --- delta · (z − 0.5 · delta) elsewhere
@@ -595,7 +607,9 @@ fn huber_loss[x, target, reduction = 'mean', delta = 1.0]
 fn _huber[z, delta]
     if delta lte 0.0
         halt['huber_loss: delta is `delta`, not above 0']
-    return math.where[z lt delta, z .* z * 0.5, (z - 0.5 * delta) * delta]
+    near = z lt delta
+    q = _held_to[near, z]
+    return math.where[near, q .* q * 0.5, (z - 0.5 * delta) * delta]
 
 --- ln(x) held no lower than −100, as PyTorch's binary cross-entropy holds
 --- it: 0 reads as −100, never −∞
