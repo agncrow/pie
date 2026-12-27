@@ -32,23 +32,23 @@ and the tensor operations the spec lists.
 | File | Function | Answer |
 |------|----------|--------|
 | `scalar` | `bracket[f, a, b]` | a `Bracket[a, b, c, fa, fb, fc, calls]` around a minimum, found from two points as scipy's `bracket` finds it; an error of kind `'optimize'` where none of finite points is |
-| | `brent[f, a, b]`, `brent_in[f, bracket]` | a `Found[x, value, iterations, calls]`: Brent's method — parabolic steps where they help, golden-section steps otherwise — from two points (bracketed first) or within a bracket whose middle point is lower than both ends (scipy's `minimize_scalar`, method `'brent'`) |
+| | `brent[f, a, b]`, `brent_in[f, bracket]` | a `Found[x, value, iterations, calls, converged]`: Brent's method — parabolic steps where they help, golden-section steps otherwise — from two points (bracketed first) or within a bracket whose middle point is lower than both ends (scipy's `minimize_scalar`, method `'brent'`) |
 | | `golden[f, a, b]`, `golden_in[f, bracket]` | the golden section (method `'golden'`) |
 | | `bounded[f, lo, hi]` | the minimum between two bounds (method `'bounded'`); its iterations and calls are one count, as scipy reports them |
 | `roots` | `bisect[f, a, b]`, `brentq[f, a, b]` | a `Root[x, iterations, calls]` from an interval whose ends differ in sign — halved, or by Brent's method (scipy's `bisect`, `brentq`); an error of kind `'optimize'` where the signs agree or `f` answers NaN |
 | | `newton[f, df, x0]`, `secant[f, x0]` | Newton's method by the derivative, or the secant through two points (scipy's `newton` with and without `fprime`); an error of kind `'optimize'` where the slope is zero or fifty steps do not converge |
-| `multi` | `nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]` | a `Best[x, value, iterations, calls, gradient_calls]`: scipy's Nelder–Mead — its first simplex, its reflections, expansions, contractions and shrinks, its stopping rule |
+| `multi` | `nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]` | a `Best[x, value, iterations, calls, gradient_calls, converged]`: scipy's Nelder–Mead — its first simplex, its reflections, expansions, contractions and shrinks, its stopping rule |
 | | `bfgs[f, df, x0, gtol = 0.00001]` | scipy's BFGS: the running inverse Hessian, each step's length by scipy's first Wolfe line search (MINPACK's dcsrch, ported step for step), or by its second where the first finds none |
 
 The tolerances are scipy's defaults, and named arguments change them.
 
 A root finder that does not converge answers an error. A minimiser
-answers the point it had reached, as scipy does, and does not say that
-it stopped short (scipy's `success` is not among its fields). It stops
-at 200 iterations for each coordinate in `bfgs` and `nelder_mead`, and
-as many calls in the second; at 500 in `brent` and `bounded`; at 5000 in
-`golden`; and `bfgs` also where it finds no further step, which
-`max[abs[df[b.x]]] gt gtol` tells.
+answers the point it had reached, as scipy does, and `converged` says
+whether it met its tolerances (scipy's `success`). It is false where
+the iterations ran out — 200 for each coordinate in `bfgs` and
+`nelder_mead`, and as many calls in the second, 500 in `brent` and
+`bounded`, 5000 in `golden` — where `bfgs` finds no further step, and
+where a number is NaN.
 
 ```
 use math
@@ -70,8 +70,9 @@ log[b.iterations]                              --- 3
 `compare.co` takes a folder holding scipy's answers —
 `reference/expected`, written by `reference/reference.py` with scipy
 1.18.1 — and prints, for each case and method, how far this package's
-point and value are from scipy's and whether its iterations and calls
-are scipy's (2026-12-26):
+point and value are from scipy's, whether its iterations and calls are
+scipy's, and whether it converged where scipy did, which all do here
+(2026-12-26):
 
 | Method | Cases | Point | Value | Iterations and calls |
 |---|---|---|---|---|

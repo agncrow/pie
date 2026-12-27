@@ -11,8 +11,10 @@ use math
 --- three points around a minimum: `b` between `a` and `c`, as low as one
 --- of them and lower than the other, and the calls it took to find them
 struct Bracket [a, b, c, fa, fb, fc, calls]
---- a minimum found: where, the value there, the iterations and the calls
-struct Found [x, value, iterations, calls]
+--- a minimum found: where, the value there, the iterations and the calls,
+--- and whether the tolerance was met, as scipy's `success` tells it: false
+--- where the iterations ran out or a number is NaN
+struct Found [x, value, iterations, calls, converged]
 
 --- a bracket from two points, as scipy's `bracket`: steps of the golden
 --- ratio past the lower point, a parabolic guess where it helps, until
@@ -217,7 +219,7 @@ fn _brent_within[f, br, xtol]
             fw = fx
             fx = fu
         rounds = rounds + 1
-    return Found[x, fx, rounds, calls]
+    return Found[x, fx, rounds, calls, rounds lt maxiter and x eq x and fx eq fx]
 
 --- the golden section within a bracket: the interval cut at the golden
 --- ratio, the higher end dropped, until it is within `xtol` of the
@@ -269,8 +271,8 @@ fn _golden_within[f, br, xtol]
         calls = calls + 1
         rounds = rounds + 1
     if f1 lt f2
-        return Found[x1, f1, rounds, calls]
-    return Found[x2, f2, rounds, calls]
+        return Found[x1, f1, rounds, calls, rounds lt maxiter and x1 eq x1]
+    return Found[x2, f2, rounds, calls, rounds lt maxiter and x2 eq x2 and f2 eq f2]
 
 --- the minimum between two bounds: Brent's method with the bounds as
 --- the interval, a golden-section step where a parabolic one would not
@@ -282,6 +284,7 @@ fn bounded[f, lo, hi, xatol = 0.00001]
     if not (abs[lo] lt inf and abs[hi] lt inf)
         return error['bounded: the bounds must be finite numbers', 'optimize']
     maxfun = 500
+    spent = false
     sqrt_eps = sqrt[0.00000000000000022]
     golden_mean = 0.5 * (3.0 - sqrt[5.0])
     a = lo
@@ -364,8 +367,9 @@ fn bounded[f, lo, hi, xatol = 0.00001]
         tol1 = sqrt_eps * abs[xf] + xatol / 3.0
         tol2 = 2.0 * tol1
         if num gte maxfun
+            spent = true
             break
-    return Found[xf, fx, num, num]
+    return Found[xf, fx, num, num, xf eq xf and fx eq fx and fu eq fu and not spent]
 
 fn wavy[x]
     return (x - 1.3) ^ 2 + 0.7 * sin[3.0 * x]
@@ -387,10 +391,10 @@ test narrows_a_bracket_as_scipy_does[]
     b = brent[wavy, 0.0, 1.0]
     assert[abs[b.x - 1.5052238096679165] lt 0.000000000001]
     assert[abs[b.value + 0.64438258103329149] lt 0.000000000001]
-    assert[b.iterations eq 10 and b.calls eq 13]
+    assert[b.iterations eq 10 and b.calls eq 13 and b.converged]
     g = golden[wavy, 0.0, 1.0]
     assert[abs[g.x - 1.5052238148156705] lt 0.000000000001]
-    assert[g.iterations eq 38 and g.calls eq 43]
+    assert[g.iterations eq 38 and g.calls eq 43 and g.converged]
 
 --- the minimum of exp[x] − 3x is at ln 3, found between bounds, and a
 --- bracket handed the wrong way round is an error
@@ -398,7 +402,7 @@ test finds_a_bounded_minimum[]
     b = bounded[cup, -2.0, 4.0]
     assert[abs[b.x - 1.0986123395128284] lt 0.000000000001]
     assert[abs[b.value + 0.29583686600432513] lt 0.000000000001]
-    assert[b.iterations eq 12 and b.calls eq 12]
+    assert[b.iterations eq 12 and b.calls eq 12 and b.converged]
     assert[abs[brent[cup, 0.0, 2.0].x - ln[3.0]] lt 0.000001]
     assert[not brent_in[cup, Bracket[0.0, 5.0, 2.0, cup[0.0], cup[5.0], cup[2.0], 3]].ok]
     assert[not bounded[cup, 4.0, -2.0].ok]
@@ -434,6 +438,22 @@ test cuts_a_bracket_the_way_scipy_does[]
     given = golden_in[cup, br]
     assert[abs[given.x - 1.0986122923891843] lt 0.000000000001]
     assert[found.iterations eq 40 and found.calls eq 45 and given.iterations eq 40]
+
+fn unknown[x]
+    return nan * x
+
+--- what stopped short says so, as scipy's `success` does: at a tolerance
+--- never met, 500 iterations of `brent` and of `bounded` and 5000 of
+--- `golden`, and where the function answers NaN
+test tells_what_did_not_converge[]
+    b = brent[cup, 0.0, 2.0, xtol = -1.0]
+    assert[b.iterations eq 500 and not b.converged and abs[b.x - ln[3.0]] lt 0.000001]
+    g = golden[cup, 0.0, 2.0, xtol = -1.0]
+    assert[g.iterations eq 5000 and not g.converged]
+    w = bounded[cup, -2.0, 4.0, xatol = -1.0]
+    assert[w.iterations eq 500 and not w.converged]
+    lost = bounded[unknown, 0.0, 1.0]
+    assert[lost.value ne lost.value and not lost.converged]
 
 --- points that are not finite are no bracket and no bounds, as scipy
 --- refuses them

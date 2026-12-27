@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """What optimize's compare.co is held to: scipy.optimize's answer for each
-case and method — the point, its value, the iterations and the calls —
-written to expected/reference.csv beside this script, a row each.
+case and method — the point, its value, the iterations, the calls and
+whether it converged (1) or not (0) — written to expected/reference.csv
+beside this script, a row each.
 
     ~/.venvs/pysr/bin/python packages/optimize/reference/reference.py
 
@@ -100,21 +101,21 @@ def himmelblau_der(x):
 rows = []
 
 
-def row(case, method, nit, nfev, fun, xs):
+def row(case, method, nit, nfev, success, fun, xs):
     xs = [float(x) for x in xs] + [0.0] * (4 - len(xs))
-    rows.append([case, method, int(nit), int(nfev), repr(float(fun))] + [repr(x) for x in xs])
+    rows.append([case, method, int(nit), int(nfev), int(success), repr(float(fun))] + [repr(x) for x in xs])
 
 
 for case, f, a, b in [("f1", f1, 0.0, 1.0), ("f4", f4, 0.0, 2.0), ("f1b", f1, 2.0, 3.0)]:
     xa, xb, xc, fa, fb, fc, calls = so.bracket(f, a, b)
-    row(case, "bracket", 0, calls, fb, [xa, xb, xc, calls])
+    row(case, "bracket", 0, calls, True, fb, [xa, xb, xc, calls])
     for method in ("brent", "golden"):
         r = so.minimize_scalar(f, (a, b), method=method)
-        row(case, method, r.nit, r.nfev, r.fun, [r.x])
+        row(case, method, r.nit, r.nfev, r.success, r.fun, [r.x])
 
 for case, f, lo, hi in [("f1", f1, -1.0, 3.0), ("f4", f4, -2.0, 4.0)]:
     r = so.minimize_scalar(f, bounds=(lo, hi), method="bounded")
-    row(case, "bounded", r.nit, r.nfev, r.fun, [r.x])
+    row(case, "bounded", r.nit, r.nfev, r.success, r.fun, [r.x])
 
 for case, f, df, a, b, x0 in [
     ("f2", f2, d2, 2.0, 3.0, 2.5),
@@ -128,7 +129,7 @@ for case, f, df, a, b, x0 in [
         ("newton", so.newton(f, x0, fprime=df, full_output=True)),
         ("secant", so.newton(f, x0, full_output=True)),
     ]:
-        row(case, method, r.iterations, r.function_calls, f(x), [x])
+        row(case, method, r.iterations, r.function_calls, r.converged, f(x), [x])
 
 for case, f, df, x0 in [
     ("rosen2", so.rosen, so.rosen_der, [-1.2, 1.0]),
@@ -139,12 +140,12 @@ for case, f, df, x0 in [
     ("himmelblau", himmelblau, himmelblau_der, [0.0, 0.0]),
 ]:
     r = so.minimize(f, x0, method="Nelder-Mead")
-    row(case, "nelder_mead", r.nit, r.nfev, r.fun, r.x)
+    row(case, "nelder_mead", r.nit, r.nfev, r.success, r.fun, r.x)
     r = so.minimize(f, x0, jac=df, method="BFGS")
-    row(case, "bfgs", r.nit, r.nfev, r.fun, r.x)
+    row(case, "bfgs", r.nit, r.nfev, r.success, r.fun, r.x)
 
 (HERE / "expected").mkdir(exist_ok=True)
 with open(HERE / "expected" / "reference.csv", "w", newline="") as out:
     csv.writer(out, lineterminator="\n").writerows(
-        [["case", "method", "nit", "nfev", "fun", "x0", "x1", "x2", "x3"]] + rows
+        [["case", "method", "nit", "nfev", "success", "fun", "x0", "x1", "x2", "x3"]] + rows
     )

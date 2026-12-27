@@ -12,8 +12,10 @@
 use math
 
 --- a minimum found: where, the value there, the iterations, the calls of
---- `f`, and of its gradient
-struct Best [x, value, iterations, calls, gradient_calls]
+--- `f`, and of its gradient, and whether the tolerances were met, as
+--- scipy's `success` tells it: false where the iterations or the calls ran
+--- out, no further step was found, or a number is NaN
+struct Best [x, value, iterations, calls, gradient_calls, converged]
 
 --- the line search's state, as dcsrch keeps it between evaluations
 struct Search [stage, brackt, ginit, gtest, gx, gy, finit, fx, fy, stx, sty, stmin, stmax, width, width1]
@@ -155,7 +157,7 @@ fn nelder_mead[f, x0, xatol = 0.0001, fatol = 0.0001]
         order = argsort[fsim]
         sim = reordered_points[sim, order]
         fsim = reordered_values[fsim, order]
-    return Best[sim[0], fsim[0], iterations, calls, 0]
+    return Best[sim[0], fsim[0], iterations, calls, 0, calls lt maxfun and iterations lt maxiter]
 
 --- one safeguarded step of the More–Thuente search (MINPACK's dcstep):
 --- a cubic or quadratic step from the interval's best point, the
@@ -529,7 +531,7 @@ fn second_search[f, df, from, pk, old_phi0, last]
 --- where that finds none, until the gradient's largest component is
 --- within `gtol` — or neither search finds a step, the value is no longer
 --- finite, or 200 iterations for each coordinate have run, where it
---- answers what it has
+--- answers what it has, not `converged`
 fn bfgs[f, df, x0, gtol = 0.00001]
     n = len[x0]
     maxiter = n * 200
@@ -541,6 +543,7 @@ fn bfgs[f, df, x0, gtol = 0.00001]
     gnorm = max[abs[at.gradient]]
     calls = 1
     gcalls = 1
+    stuck = false
     while gnorm gt gtol and k lt maxiter
         pk = 0.0 - matvec[hk, at.gradient]
         line = line_search[f, df, at, pk, old_old_fval]
@@ -549,6 +552,7 @@ fn bfgs[f, df, x0, gtol = 0.00001]
         calls = line.seen.calls
         gcalls = line.seen.gradient_calls
         if not line.found
+            stuck = true
             break
         sk = line.alpha * pk
         yk = line.seen.gradient - at.gradient
@@ -561,6 +565,7 @@ fn bfgs[f, df, x0, gtol = 0.00001]
         if line.alpha * norm[pk] lte 0.0
             break
         if not (abs[at.value] lt inf)
+            stuck = true
             break
         rhok_inv = dot[yk, sk]
         rhok = 1000.0
@@ -569,7 +574,9 @@ fn bfgs[f, df, x0, gtol = 0.00001]
         a1 = identity - outer[sk, yk] * rhok
         a2 = identity - outer[yk, sk] * rhok
         hk = a1 * (hk * a2) + outer[rhok * sk, sk]
-    return Best[at.x, at.value, k, calls, gcalls]
+    farthest = max[abs[at.x]]
+    known = gnorm eq gnorm and at.value eq at.value and farthest eq farthest
+    return Best[at.x, at.value, k, calls, gcalls, known and k lt maxiter and not stuck]
 
 --- Booth's function of a vector of two, written over whole tensors so
 --- that `grad` differentiates it
@@ -590,7 +597,7 @@ test moves_the_simplex_as_scipy_does[]
     assert[abs[b.x[0] - 1.000018462214465] lt 0.000000000001]
     assert[abs[b.x[1] - 2.9999657858162263] lt 0.000000000001]
     assert[abs[b.value - 0.0000000025039618826825238] lt 0.000000000000001]
-    assert[b.iterations eq 67 and b.calls eq 132]
+    assert[b.iterations eq 67 and b.calls eq 132 and b.converged]
     s = nelder_mead[sphere, tensor[[3.0, -4.0, 5.0]]]
     assert[s.iterations eq 73 and s.calls eq 138]
     assert[abs[s.value - 0.0000000037557974625804036] lt 0.000000000000001]
@@ -602,7 +609,7 @@ test steps_by_the_inverse_hessian_as_scipy_does[]
     b = bfgs[booth, grad[booth], tensor[[0.0, 0.0]]]
     assert[abs[b.x[0] - 1.0000000000954752] lt 0.000000001]
     assert[abs[b.x[1] - 2.999999999931513] lt 0.000000001]
-    assert[b.iterations eq 7 and b.calls eq 8]
+    assert[b.iterations eq 7 and b.calls eq 8 and b.converged]
     s = bfgs[sphere, grad[sphere], tensor[[3.0, -4.0, 5.0]]]
     assert[s.iterations eq 3 and s.calls eq 4]
     assert[abs[s.value] lt 0.000000000000000000001]
@@ -621,15 +628,15 @@ fn unknown[x]
 
 --- where Nelder–Mead has not converged it stops at scipy's call and
 --- answers scipy's point (scipy 1.18.1 from ten twos: 2000 calls, within
---- the 1432nd iteration), and values that are NaN never count as
---- converged: it runs to the limit
+--- the 1432nd iteration), saying so, and values that are NaN never count
+--- as converged: it runs to the limit
 test stops_the_simplex_at_its_limit[]
     b = nelder_mead[valley, tensor[[2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]]]
-    assert[b.iterations eq 1432 and b.calls eq 2000]
+    assert[b.iterations eq 1432 and b.calls eq 2000 and not b.converged]
     assert[abs[b.value - 0.033533164662314666] lt 0.000000000001]
     assert[abs[b.x[0] - 0.9957914073758908] lt 0.000000000001]
     lost = nelder_mead[unknown, tensor[[1.0, 1.0]]]
-    assert[lost.iterations eq 100 and lost.calls eq 400]
+    assert[lost.iterations eq 100 and lost.calls eq 400 and not lost.converged]
 
 --- lowest at 4, and flatter the farther off
 fn dish[x]
@@ -647,14 +654,18 @@ fn steep_slope[x]
 --- a step the first search does not find is found by the second, and the
 --- run ends where scipy's does: scipy 1.18.1's points, iterations and
 --- calls. From 50 neither search finds the second step, and what it has
---- is the answer, as scipy's is (its `success` is false there)
+--- is the answer, not converged, as scipy's `success` is false there; so is
+--- a start where the gradient is no number, which had read as a minimum
+--- found at once
 test tries_the_second_search_as_scipy_does[]
     b = bfgs[dish, dish_slope, tensor[[45.0]]]
     assert[abs[b.x[0] - 4.000021554703338] lt 0.000000001]
-    assert[b.iterations eq 4 and b.calls eq 27 and b.gradient_calls eq 27]
+    assert[b.iterations eq 4 and b.calls eq 27 and b.gradient_calls eq 27 and b.converged]
     s = bfgs[steep, steep_slope, tensor[[-3.0, 6.0]]]
     assert[max[abs[s.x]] lt 0.000001 and s.iterations eq 47]
     assert[s.calls eq 60 and s.gradient_calls eq 55]
     far = bfgs[dish, dish_slope, tensor[[50.0]]]
     assert[abs[far.x[0] - 4.210384639941253] lt 0.000000001]
-    assert[far.iterations eq 1 and far.calls eq 35 and far.gradient_calls eq 28]
+    assert[far.iterations eq 1 and far.calls eq 35 and far.gradient_calls eq 28 and not far.converged]
+    lost = bfgs[sphere, grad[unknown], tensor[[3.0, -4.0]]]
+    assert[lost.iterations eq 0 and lost.value eq 25.0 and not lost.converged]
