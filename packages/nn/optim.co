@@ -575,7 +575,9 @@ fn _rprop[one, p, d]
     held_d = m.where[turned lt 0.0, zero, d]
     kept['step_size'] = sizes
     kept['prev'] = held_d
-    return Moved[p + (-1.0 * m.sign[held_d]) .* sizes, one.numbers, kept]
+    --- against the gradient's sign, a NaN's 0 as PyTorch's: no step
+    against = m.where[held_d gt 0.0, zero - 1.0, m.where[held_d lt 0.0, zero + 1.0, zero]]
+    return Moved[p + against .* sizes, one.numbers, kept]
 
 fn _asgd[one, p0, g, at]
     h = one.hyper

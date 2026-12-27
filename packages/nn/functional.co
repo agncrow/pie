@@ -12,7 +12,8 @@ use math as math
 use shapes, windows, single
 
 --- zeros of x's shape (its signs times 0: its rank stays known, and an
---- infinity's or a NaN's is 0 too, where x times 0 would be NaN)
+--- infinity's is 0 too, where x times 0 would be NaN). Whether a NaN's
+--- sign is 0 or a NaN is Crow's to say, and nothing here counts on either
 fn _zeros_like[x]
     return math.sign[x] * 0.0
 
