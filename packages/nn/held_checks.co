@@ -45,7 +45,7 @@ test a_layer_takes_the_least_there_is[]
     nn.rms_norm[4] eq nn.rms_norm[[4]]
     empty = nn.linear[0, 3]
     nn.parameters[empty, rng.manual_seed[0]].values eq m.zeros[3]
-    out = nn.forward[empty, tensor[[1.0, 2.0, 3.0]], m.reshape[m.zeros[0], 2, 0]]
+    out = nn.forward[empty, m.tensor[[1.0, 2.0, 3.0]], m.reshape[m.zeros[0], 2, 0]]
     out.shape eq [2, 3]
     m.flatten[out] eq [1.0, 2.0, 3.0, 1.0, 2.0, 3.0]
 
