@@ -7,7 +7,8 @@
 --- counts from the end when it is negative. A loss answers a number, the
 --- mean of its terms or their sum (`reduction`); its `_each` form answers
 --- the term of each item, as PyTorch's `reduction='none'` does.
-use math
+--- (math by its own name: conv2d is this file's, and math has one too)
+use math as math
 use shapes, windows, single
 
 --- zeros of x's shape (x times 0: its rank stays known)
@@ -18,47 +19,47 @@ fn _zeros_like[x]
 --- taken of where only x ≤ 0 is kept, so the side not taken cannot
 --- overflow (`where` computes both, and 0 · ∞ is no gradient)
 fn _below[x]
-    return where[x gt 0.0, _zeros_like[x], x]
+    return math.where[x gt 0.0, _zeros_like[x], x]
 
 --- exp(−x), x held above −709 so the exponential is finite: a sigmoid of
 --- a number below that is 0 to 300 digits, and its gradient stays one
 fn _exp_neg[x]
-    return exp[-clip[x, -709.0, inf]]
+    return math.exp[-math.clip[x, -709.0, math.inf]]
 
 --- relu[x]: max(0, x)
 fn relu[x]
-    return clip[x, 0.0, inf]
+    return math.clip[x, 0.0, math.inf]
 
 --- relu6[x]: min(max(0, x), 6)
 fn relu6[x]
-    return clip[x, 0.0, 6.0]
+    return math.clip[x, 0.0, 6.0]
 
 --- hardtanh[x]: x held to [lo, hi]; the gradient passes strictly inside
 --- them, as PyTorch's
 fn hardtanh[x, lo = -1.0, hi = 1.0]
     if lo gt hi
         halt['hardtanh: min_val cannot be greater than max_val, and they are `lo` and `hi`']
-    return clip[x, lo, hi]
+    return math.clip[x, lo, hi]
 
 --- leaky_relu[x]: x where it is positive, slope · x elsewhere
 fn leaky_relu[x, slope = 0.01]
-    return where[x gt 0.0, x, x * slope]
+    return math.where[x gt 0.0, x, x * slope]
 
 --- elu[x]: x where it is positive, alpha · (exp(x) − 1) elsewhere
 fn elu[x, alpha = 1.0]
-    return where[x gt 0.0, x, expm1[_below[x]] * alpha]
+    return math.where[x gt 0.0, x, math.expm1[_below[x]] * alpha]
 
 --- selu[x]: scale · elu(x, alpha), with PyTorch's two constants
 fn selu[x]
     scale = 1.0507009873554804934193349852946
     alpha = 1.6732632423543772848170429916717
-    return where[x gt 0.0, x * scale, expm1[_below[x]] * (alpha * scale)]
+    return math.where[x gt 0.0, x * scale, math.expm1[_below[x]] * (alpha * scale)]
 
 --- celu[x]: x where it is positive, alpha · (exp(x / alpha) − 1) elsewhere
 fn celu[x, alpha = 1.0]
     if alpha eq 0.0
         halt['celu: alpha cannot be 0']
-    return where[x gt 0.0, x, expm1[_below[x] * (1.0 / alpha)] * alpha]
+    return math.where[x gt 0.0, x, math.expm1[_below[x] * (1.0 / alpha)] * alpha]
 
 --- gelu[x]: x · Φ(x), Φ the normal distribution's cumulative,
 --- 0.5 · (1 + erf(x / √2)); with approximate = 'tanh' PyTorch's tanh form,
@@ -69,7 +70,7 @@ fn gelu[x, approximate = 'none']
         return x * 0.5 .* (1.0 + math.tanh[inner])
     if approximate ne 'none'
         halt['gelu: approximate is none or tanh, got `approximate`']
-    return x * 0.5 .* (1.0 + erf[x * 0.7071067811865476])
+    return x * 0.5 .* (1.0 + math.erf[x * 0.7071067811865476])
 
 --- sigmoid[x]: 1 / (1 + exp(−x))
 fn sigmoid[x]
@@ -81,14 +82,14 @@ fn silu[x]
 
 --- softsign[x]: x / (1 + |x|)
 fn softsign[x]
-    return x ./ (1.0 + abs[x])
+    return x ./ (1.0 + math.abs[x])
 
 --- softplus[x]: ln(1 + exp(beta · x)) / beta, and x itself where
 --- beta · x passes the limit (PyTorch's `threshold`, 20)
 fn softplus[x, beta = 1.0, limit = 20.0]
     bx = x * beta
     over = bx gt limit
-    return where[over, x, log1p[exp[where[over, _zeros_like[x], bx]]] / beta]
+    return math.where[over, x, math.log1p[math.exp[math.where[over, _zeros_like[x], bx]]] / beta]
 
 --- mish[x]: x · tanh(softplus(x))
 fn mish[x]
@@ -98,9 +99,9 @@ fn mish[x]
 --- side smooth, so the gradient at 0 is 1/2
 fn logsigmoid[x]
     up = x gte 0.0
-    pos = where[up, x, _zeros_like[x]]
-    neg = where[up, _zeros_like[x], x]
-    return where[up, -log1p[exp[-pos]], neg - log1p[exp[neg]]]
+    pos = math.where[up, x, _zeros_like[x]]
+    neg = math.where[up, _zeros_like[x], x]
+    return math.where[up, -math.log1p[math.exp[-pos]], neg - math.log1p[math.exp[neg]]]
 
 --- tanhshrink[x]: x − tanh(x)
 fn tanhshrink[x]
@@ -110,26 +111,26 @@ fn tanhshrink[x]
 fn softshrink[x, lambd = 0.5]
     if not (lambd gte 0.0)
         halt['softshrink: lambda must be greater or equal to 0, but found to be `lambd`']
-    return where[x gt lambd, x - lambd, where[x lt -lambd, x + lambd, _zeros_like[x]]]
+    return math.where[x gt lambd, x - lambd, math.where[x lt -lambd, x + lambd, _zeros_like[x]]]
 
 --- hardshrink[x]: x outside [−lambd, lambd], 0 within
 fn hardshrink[x, lambd = 0.5]
-    return where[x gt lambd, x, where[x lt -lambd, x, _zeros_like[x]]]
+    return math.where[x gt lambd, x, math.where[x lt -lambd, x, _zeros_like[x]]]
 
 --- threshold[x, limit, value]: x above the limit, `value` elsewhere
 fn threshold[x, limit, value]
-    return where[x gt limit, x, _zeros_like[x] + value]
+    return math.where[x gt limit, x, _zeros_like[x] + value]
 
 --- hardsigmoid[x]: relu6(x + 3) / 6
 fn hardsigmoid[x]
-    return clip[x + 3.0, 0.0, 6.0] / 6.0
+    return math.clip[x + 3.0, 0.0, 6.0] / 6.0
 
 --- hardswish[x]: x · relu6(x + 3) / 6, with PyTorch's gradient at ±3 (0
 --- at −3, 1 at 3)
 fn hardswish[x]
     low = x lte -3.0
     high = x gte 3.0
-    return where[low, x * 0.0, where[high, x * 6.0 / 6.0, x .* (x + 3.0) / 6.0]]
+    return math.where[low, x * 0.0, math.where[high, x * 6.0 / 6.0, x .* (x + 3.0) / 6.0]]
 
 --- prelu[x, weight]: x where it is positive, weight · x elsewhere: one
 --- weight, or one per channel (axis 1 of x; a vector is one channel)
@@ -137,13 +138,13 @@ fn prelu[x, weight]
     s = x.shape
     given = math.flatten[weight]
     if len[given] eq 1
-        return where[x gt 0.0, x, x * given[0]]
-    channels = 1
+        return math.where[x gt 0.0, x, x * given[0]]
+    planes = 1
     if len[s] gt 1
-        channels = s[1]
-    if len[given] ne channels
-        halt['prelu: `len[given]` weights, and x `str[s]` has `channels` channels']
-    return where[x gt 0.0, x, x .* shapes.laid[given, _channels[channels, len[s]]]]
+        planes = s[1]
+    if len[given] ne planes
+        halt['prelu: `len[given]` weights, and x `str[s]` has `planes` channels']
+    return math.where[x gt 0.0, x, x .* shapes.laid[given, _channels[planes, len[s]]]]
 
 --- narrow[x, dim, start, length]: the `length` items of axis `dim` from
 --- `start`, as PyTorch's narrow (a view there, the numbers read here; the
@@ -157,9 +158,9 @@ fn narrow[x, dim, start, length]
         return slice[x, start, start + length]
     outer = shapes.product[slice[s, 0, a]]
     inner = shapes.product[slice[s, a + 1, len[s]]]
-    first = reshape[tensor[range[outer]], outer, 1, 1] * float[s[a] * inner]
-    along = reshape[tensor[range[start, start + length]], 1, length, 1] * float[inner]
-    within = reshape[tensor[range[inner]], 1, 1, inner]
+    first = math.reshape[math.tensor[range[outer]], outer, 1, 1] * float[s[a] * inner]
+    along = math.reshape[math.tensor[range[start, start + length]], 1, length, 1] * float[inner]
+    within = math.reshape[math.tensor[range[inner]], 1, 1, inner]
     return shapes.laid[math.flatten[x[first + along + within]], shapes.with_size[s, a, length]]
 
 --- glu[x]: the first half of axis `dim` times the sigmoid of the second
@@ -175,15 +176,15 @@ fn glu[x, dim = -1]
 fn softmax[x, dim = -1]
     a = shapes.axis[x, dim]
     s = x.shape
-    ex = exp[x - shapes.kept[math.flatten[max[x, a]], s, a]]
-    return ex .* (1.0 / shapes.kept[math.flatten[sum[ex, a]], s, a])
+    ex = math.exp[x - shapes.kept[math.flatten[math.max[x, a]], s, a]]
+    return ex .* (1.0 / shapes.kept[math.flatten[math.sum[ex, a]], s, a])
 
 --- log_softmax[x]: x − ln(sum(exp(x))) along `dim`
 fn log_softmax[x, dim = -1]
     a = shapes.axis[x, dim]
     s = x.shape
-    shifted = x - shapes.kept[math.flatten[max[x, a]], s, a]
-    return shifted - shapes.kept[math.flatten[ln[sum[exp[shifted], a]]], s, a]
+    shifted = x - shapes.kept[math.flatten[math.max[x, a]], s, a]
+    return shifted - shapes.kept[math.flatten[math.ln[math.sum[math.exp[shifted], a]]], s, a]
 
 --- softmin[x]: the softmax of −x
 fn softmin[x, dim = -1]
@@ -197,45 +198,45 @@ fn softmin[x, dim = -1]
 fn _norm_along[x, p, a]
     lay = math.zeros[1]
     if p eq 0.0
-        none = sign[x] * 0.0
-        return lay + sum[where[x eq 0.0, none, none + 1.0], a]
-    sizes = abs[x]
+        none = math.sign[x] * 0.0
+        return lay + math.sum[math.where[x eq 0.0, none, none + 1.0], a]
+    sizes = math.abs[x]
     if p eq 1.0
-        return lay + sum[sizes, a]
+        return lay + math.sum[sizes, a]
     if p eq 2.0
-        squares = lay + sum[x .* x, a]
+        squares = lay + math.sum[x .* x, a]
         some = squares ne 0.0
-        root = sqrt[where[some, squares, _zeros_like[squares] + 1.0]]
-        return where[some, root, _zeros_like[squares]]
-    if p eq inf or p eq -inf
+        root = math.sqrt[math.where[some, squares, _zeros_like[squares] + 1.0]]
+        return math.where[some, root, _zeros_like[squares]]
+    if p eq math.inf or p eq -math.inf
         far = sizes
         if p lt 0.0
             far = -sizes
-        top = lay + max[far, a]
+        top = lay + math.max[far, a]
         short = math.flatten[shapes.kept[math.flatten[top], x.shape, a] - far]
         below = short gt 0.0
         blank = math.zeros[len[below]]
-        largest = shapes.laid[where[below, blank, math.flatten[sizes]], x.shape]
-        ties = shapes.laid[where[below, blank, blank + 1.0], x.shape]
-        shared = (lay + sum[largest, a]) ./ (lay + sum[ties, a])
+        largest = shapes.laid[math.where[below, blank, math.flatten[sizes]], x.shape]
+        ties = shapes.laid[math.where[below, blank, blank + 1.0], x.shape]
+        shared = (lay + math.sum[largest, a]) ./ (lay + math.sum[ties, a])
         --- `shared`, always: nothing is below −∞, and `where` answers the
         --- rank its mask states
-        return where[top lt -inf, top, shared]
+        return math.where[top lt -math.inf, top, shared]
     terms = sizes .^ p
     if p lt 1.0
         none = x eq 0.0
-        terms = where[none, _zeros_like[x] + 0.0 ^ p, where[none, _zeros_like[x] + 1.0, sizes] .^ p]
-    powers = lay + sum[terms, a]
+        terms = math.where[none, _zeros_like[x] + 0.0 ^ p, math.where[none, _zeros_like[x] + 1.0, sizes] .^ p]
+    powers = lay + math.sum[terms, a]
     some = powers ne 0.0
-    root = where[some, powers, _zeros_like[powers] + 1.0] .^ (1.0 / p)
-    return where[some, root, _zeros_like[powers]]
+    root = math.where[some, powers, _zeros_like[powers] + 1.0] .^ (1.0 / p)
+    return math.where[some, root, _zeros_like[powers]]
 
 --- normalize[x]: x over its p-norm along `dim`, the norm held no less
 --- than eps
 fn normalize[x, p = 2.0, dim = 1, eps = 0.000000000001]
     a = shapes.axis[x, dim]
     n = math.flatten[_norm_along[x, p, a]]
-    return x ./ shapes.kept[where[n lt eps, n * 0.0 + eps, n], x.shape, a]
+    return x ./ shapes.kept[math.where[n lt eps, n * 0.0 + eps, n], x.shape, a]
 
 --- dropout[x, p, training, noise]: each number kept where its draw is 1
 --- and scaled by 1 / (1 − p), as PyTorch's (x · (noise / (1 − p))); x
@@ -302,7 +303,7 @@ fn _channel_dropout[v, dims, p, training, d, what, noise]
     given = windows.planes_of[dims, d, what]
     keep = noise_of[noise, given.count, what] / (1.0 - p)
     inner = shapes.product[given.sizes]
-    mask = math.flatten[reshape[keep, given.count, 1] + reshape[math.zeros[inner], 1, inner]]
+    mask = math.flatten[math.reshape[keep, given.count, 1] + math.reshape[math.zeros[inner], 1, inner]]
     return shapes.laid[v .* mask, dims]
 
 --- linear[x, w, b]: x · wᵀ + b, the weight laid `[outs, ins]` as
@@ -314,7 +315,7 @@ fn linear[x, w, b = 0.0]
     if s[len[s] - 1] ne ins
         halt['linear: x ends in `s[len[s] - 1]` features and the weight takes `ins`']
     rows = len[math.flatten[x]] / ins
-    y = reshape[x, rows, ins] * transpose[reshape[w, outs, ins]] + b
+    y = math.reshape[x, rows, ins] * math.transpose[math.reshape[w, outs, ins]] + b
     return shapes.laid[math.flatten[y], push[slice[s, 0, len[s] - 1], outs]]
 
 --- bilinear[x1, x2, w, b]: x1ᵀ · w[k] · x2 + b[k] for each output k, the
@@ -329,14 +330,14 @@ fn bilinear[x1, x2, w, b = 0.0]
     if len[s2] ne k + 1 or s1[k] ne in1 or s2[k] ne in2 or not (slice[s1, 0, k] eq slice[s2, 0, k])
         halt['bilinear: x1 `str[s1]` and x2 `str[s2]` are not rows of `in1` and of `in2`, as many of one as of the other']
     n = len[math.flatten[x1]] / in1
-    a = reshape[x1, n, in1]
-    c = reshape[x2, n, in2]
+    a = math.reshape[x1, n, in1]
+    c = math.reshape[x2, n, in2]
     --- each output's x1ᵀ · w[k] · x2, the sum over in2 of (x1 · w[k]) .* x2,
     --- joined as columns
-    y = reshape[sum[(a * reshape[narrow[w, 0, 0, 1], in1, in2]) .* c, 1], n, 1]
+    y = math.reshape[math.sum[(a * math.reshape[narrow[w, 0, 0, 1], in1, in2]) .* c, 1], n, 1]
     for k in range[1, outs]
-        wk = reshape[narrow[w, 0, k, 1], in1, in2]
-        y = concat[y, reshape[sum[(a * wk) .* c, 1], n, 1], axis = 1]
+        wk = math.reshape[narrow[w, 0, k, 1], in1, in2]
+        y = concat[y, math.reshape[math.sum[(a * wk) .* c, 1], n, 1], axis = 1]
     return y + b
 
 --- embedding[ids, w]: the rows of w at the ids (whole numbers from 0), laid
@@ -346,26 +347,26 @@ fn embedding[ids, w]
     at = math.flatten[ids]
     n = len[at]
     if n gt 0
-        if not (min[at] gte 0.0 and max[at] lt float[len[w]] and sum[abs[at - floor[at]]] eq 0.0)
-            halt['embedding: an id is a whole number from 0 to `len[w] - 1`, a row of the weight, and these run from `min[at]` to `max[at]`']
-    first = reshape[at, n, 1] * float[dim]
-    cols = reshape[tensor[range[dim]], 1, dim]
+        if not (math.min[at] gte 0.0 and math.max[at] lt float[len[w]] and math.sum[math.abs[at - math.floor[at]]] eq 0.0)
+            halt['embedding: an id is a whole number from 0 to `len[w] - 1`, a row of the weight, and these run from `math.min[at]` to `math.max[at]`']
+    first = math.reshape[at, n, 1] * float[dim]
+    cols = math.reshape[math.tensor[range[dim]], 1, dim]
     return shapes.laid[math.flatten[w[first + cols]], push[ids.shape, dim]]
 
 --- one_hot[ids, classes]: a row of `classes` numbers for each id, 1 at
 --- the id
 fn one_hot[ids, classes]
-    return shapes.laid[math.flatten[onehot[math.flatten[ids], classes]], push[ids.shape, classes]]
+    return shapes.laid[math.flatten[math.onehot[math.flatten[ids], classes]], push[ids.shape, classes]]
 
 --- the mean of each row of a matrix, as a column
 fn _row_mean[z]
-    return reshape[mean[z, 1], len[z], 1]
+    return math.reshape[math.mean[z, 1], len[z], 1]
 
 --- the biased variance of each row of a matrix about its mean `mu`, as a
 --- column
 fn _row_var[z, mu]
     c = z - mu
-    return reshape[mean[c .* c, 1], len[z], 1]
+    return math.reshape[math.mean[c .* c, 1], len[z], 1]
 
 --- the numbers of x's last len(shape) axes, the axes a normalization
 --- reads (`shape` names them as PyTorch's normalized_shape does, and is
@@ -384,9 +385,9 @@ fn _trailing[x, shape]
 fn layer_norm[x, shape, w = 1.0, b = 0.0, eps = 0.00001]
     width = _trailing[x, shape]
     rows = len[math.flatten[x]] / width
-    z = reshape[x, rows, width]
+    z = math.reshape[x, rows, width]
     mu = _row_mean[z]
-    rstd = 1.0 / sqrt[_row_var[z, mu] + eps]
+    rstd = 1.0 / math.sqrt[_row_var[z, mu] + eps]
     y = shapes.laid[math.flatten[(z - mu) .* rstd], x.shape]
     return y .* w + b
 
@@ -396,8 +397,8 @@ fn layer_norm[x, shape, w = 1.0, b = 0.0, eps = 0.00001]
 fn rms_norm[x, shape, w = 1.0, eps = 0.0000000000000002220446049250313]
     width = _trailing[x, shape]
     rows = len[math.flatten[x]] / width
-    z = reshape[x, rows, width]
-    scale = 1.0 / sqrt[reshape[mean[z .* z, 1], rows, 1] + eps]
+    z = math.reshape[x, rows, width]
+    scale = 1.0 / math.sqrt[math.reshape[math.mean[z .* z, 1], rows, 1] + eps]
     return shapes.laid[math.flatten[z .* scale], x.shape] .* w
 
 --- the shape that lays a channel's numbers `[c]` along axis 1 of a tensor
@@ -414,19 +415,19 @@ fn _channels[c, axes]
 --- x `[N, C, …]` as `[N, C, M]`, M the numbers of a channel in one item
 fn _by_channel[x]
     s = x.shape
-    return reshape[x, s[0], s[1], len[math.flatten[x]] / (s[0] * s[1])]
+    return math.reshape[x, s[0], s[1], len[math.flatten[x]] / (s[0] * s[1])]
 
 --- the mean of each channel (axis 1) of x `[N, C, …]`, over the batch and
 --- every other axis
 fn batch_mean[x]
     z = _by_channel[x]
-    return sum[sum[z, 2], 0] / float[len[z] * z.shape[2]]
+    return math.sum[math.sum[z, 2], 0] / float[len[z] * z.shape[2]]
 
 --- the biased variance of each channel of x about its mean `mu`
 fn batch_var[x, mu]
     z = _by_channel[x]
-    d = z - reshape[mu, 1, z.shape[1], 1]
-    return sum[sum[d .* d, 2], 0] / float[len[z] * z.shape[2]]
+    d = z - math.reshape[mu, 1, z.shape[1], 1]
+    return math.sum[math.sum[d .* d, 2], 0] / float[len[z] * z.shape[2]]
 
 --- refuse to normalize one number by itself, which answers 0 whatever it
 --- is: `count` is how many a channel's mean is taken of, x of sizes `s`
@@ -449,7 +450,7 @@ fn batch_norm[x, running_mean, running_var, w = 1.0, b = 0.0, training = false, 
         _more_than_one[shapes.product[s] / c, s, 'batch_norm']
         mu = batch_mean[x]
         v = batch_var[x, mu]
-    invstd = 1.0 / sqrt[v + eps]
+    invstd = 1.0 / math.sqrt[v + eps]
     y = (x - shapes.laid[math.flatten[mu], laid]) .* shapes.laid[math.flatten[invstd], laid]
     return y .* shapes.laid[math.flatten[math.zeros[c] + w], laid] + shapes.laid[math.flatten[math.zeros[c] + b], laid]
 
@@ -463,9 +464,9 @@ fn group_norm[x, groups, w = 1.0, b = 0.0, eps = 0.00001]
     if c % groups ne 0
         halt['group_norm: `c` channels do not split into `groups` groups']
     _more_than_one[shapes.product[s] / groups, s, 'group_norm']
-    z = reshape[x, n * groups, len[math.flatten[x]] / (n * groups)]
+    z = math.reshape[x, n * groups, len[math.flatten[x]] / (n * groups)]
     mu = _row_mean[z]
-    y = shapes.laid[math.flatten[(z - mu) .* (1.0 / sqrt[_row_var[z, mu] + eps])], s]
+    y = shapes.laid[math.flatten[(z - mu) .* (1.0 / math.sqrt[_row_var[z, mu] + eps])], s]
     laid = _channels[c, len[s]]
     return y .* shapes.laid[math.flatten[math.zeros[c] + w], laid] + shapes.laid[math.flatten[math.zeros[c] + b], laid]
 
@@ -485,9 +486,9 @@ fn cosine_similarity[x1, x2, dim = 1, eps = 0.00000001]
     a = shapes.axis[u, dim]
     nu = math.flatten[_norm_along[u, 2.0, a]]
     nv = math.flatten[_norm_along[v, 2.0, a]]
-    held1 = shapes.kept[where[nu lt eps, nu * 0.0 + eps, nu], u.shape, a]
-    held2 = shapes.kept[where[nv lt eps, nv * 0.0 + eps, nv], v.shape, a]
-    return sum[(u ./ held1) .* (v ./ held2), a]
+    held1 = shapes.kept[math.where[nu lt eps, nu * 0.0 + eps, nu], u.shape, a]
+    held2 = shapes.kept[math.where[nv lt eps, nv * 0.0 + eps, nv], v.shape, a]
+    return math.sum[(u ./ held1) .* (v ./ held2), a]
 
 --- pairwise_distance[x1, x2]: the p-norm of x1 − x2 + eps along the last
 --- axis (of two vectors, one number laid `[1]`)
@@ -505,22 +506,22 @@ fn pairwise_distance[x1, x2, p = 2.0, eps = 0.000001]
 --- a loss's terms reduced: their mean or their sum
 fn _reduce[terms, reduction, name]
     if reduction eq 'mean'
-        return mean[terms]
+        return math.mean[terms]
     if reduction eq 'sum'
-        return sum[terms]
+        return math.sum[terms]
     halt['`name`: reduction is mean or sum (`name`_each answers each term), got `reduction`']
 
 --- numbers no less than 0: 0 for one below it. The gradient passes at 0
 --- itself, as PyTorch's clamp(min = 0) passes it and its relu does not, so
 --- a margin that is just met still pushes
 fn _no_less[x]
-    return where[x lt 0.0, math.zeros[len[x]], x]
+    return math.where[x lt 0.0, math.zeros[len[x]], x]
 
 --- a copy of small numbers that the gradient takes for constants: `round`
 --- passes none, and a number times 2^900 is whole, so the copy is the
 --- number
 fn _still[x]
-    return round[x * 2.0 ^ 900] / 2.0 ^ 900
+    return math.round[x * 2.0 ^ 900] / 2.0 ^ 900
 
 --- refuse a target of other sizes than x's, which broadcast against it
 --- would hold each number to the targets of others
@@ -532,7 +533,7 @@ fn _same_sizes[s, given, what]
 --- row for a vector
 fn _items[flat, s]
     d = s[len[s] - 1]
-    return reshape[flat, shapes.product[slice[s, 0, len[s] - 1]], d]
+    return math.reshape[flat, shapes.product[slice[s, 0, len[s] - 1]], d]
 
 --- a number for each of those rows, laid as the axes before the last: one
 --- number for a vector
@@ -551,7 +552,7 @@ fn mse_loss[x, target, reduction = 'mean']
 
 --- l1_loss: |x − target|
 fn l1_loss_each[x, target]
-    return abs[x - target]
+    return math.abs[x - target]
 
 fn l1_loss[x, target, reduction = 'mean']
     return _reduce[math.flatten[l1_loss_each[x, target]], reduction, 'l1_loss']
@@ -559,52 +560,52 @@ fn l1_loss[x, target, reduction = 'mean']
 --- smooth_l1_loss: 0.5 · z² / beta where z = |x − target| is below
 --- beta, z − 0.5 · beta elsewhere
 fn smooth_l1_loss_each[x, target, beta = 1.0]
-    z = abs[x - target]
+    z = math.abs[x - target]
     return shapes.laid[_smooth_l1[math.flatten[z], beta], z.shape]
 
 fn smooth_l1_loss[x, target, reduction = 'mean', beta = 1.0]
-    return _reduce[_smooth_l1[math.flatten[abs[x - target]], beta], reduction, 'smooth_l1_loss']
+    return _reduce[_smooth_l1[math.flatten[math.abs[x - target]], beta], reduction, 'smooth_l1_loss']
 
 fn _smooth_l1[z, beta]
     if beta lt 0.0
         halt['smooth_l1_loss: beta is `beta`, below 0']
     if beta eq 0.0
         return z
-    return where[z lt beta, z .* z * 0.5 / beta, z - 0.5 * beta]
+    return math.where[z lt beta, z .* z * 0.5 / beta, z - 0.5 * beta]
 
 --- huber_loss: 0.5 · z² where z = |x − target| is below delta,
 --- delta · (z − 0.5 · delta) elsewhere
 fn huber_loss_each[x, target, delta = 1.0]
-    z = abs[x - target]
+    z = math.abs[x - target]
     return shapes.laid[_huber[math.flatten[z], delta], z.shape]
 
 fn huber_loss[x, target, reduction = 'mean', delta = 1.0]
-    return _reduce[_huber[math.flatten[abs[x - target]], delta], reduction, 'huber_loss']
+    return _reduce[_huber[math.flatten[math.abs[x - target]], delta], reduction, 'huber_loss']
 
 fn _huber[z, delta]
     if delta lte 0.0
         halt['huber_loss: delta is `delta`, not above 0']
-    return where[z lt delta, z .* z * 0.5, (z - 0.5 * delta) * delta]
+    return math.where[z lt delta, z .* z * 0.5, (z - 0.5 * delta) * delta]
 
 --- ln(x) held no lower than −100, as PyTorch's binary cross-entropy holds
 --- it: 0 reads as −100, never −∞
 fn _ln_floor[x]
     pos = x gt 0.0
-    lnx = ln[where[pos, x, _zeros_like[x] + 1.0]]
+    lnx = math.ln[math.where[pos, x, _zeros_like[x] + 1.0]]
     least = _zeros_like[x] - 100.0
-    return where[pos, where[lnx gt -100.0, lnx, least], least]
+    return math.where[pos, math.where[lnx gt -100.0, lnx, least], least]
 
 --- ln(1 − x), held as ln is above
 fn _ln1m_floor[x]
     pos = x lt 1.0
-    l = log1p[-where[pos, x, _zeros_like[x]]]
+    l = math.log1p[-math.where[pos, x, _zeros_like[x]]]
     least = _zeros_like[x] - 100.0
-    return where[pos, where[l gt -100.0, l, least], least]
+    return math.where[pos, math.where[l gt -100.0, l, least], least]
 
 --- refuse numbers, laid flat, that are no probabilities (NaN is none)
 fn _probabilities[p, what]
     if len[p] gt 0
-        if not (min[p] gte 0.0 and max[p] lte 1.0)
+        if not (math.min[p] gte 0.0 and math.max[p] lte 1.0)
             halt['`what` holds probabilities, from 0 to 1']
 
 --- binary_cross_entropy: −(t · ln x + (1 − t) · ln(1 − x)) of
@@ -642,16 +643,16 @@ fn _bce_logits[x, t, w, pw, s, given]
 --- `[C]` as a batch of one
 fn _rows[flat, s]
     if len[s] eq 1
-        return reshape[flat, 1, s[0]]
+        return math.reshape[flat, 1, s[0]]
     if len[s] ne 2
         halt['scores are [classes] or [batch, classes], got `len[s]` axes']
-    return reshape[flat, s[0], s[1]]
+    return math.reshape[flat, s[0], s[1]]
 
 --- each row's number at its target class
 fn _picked[m, t]
     n = m.shape[0]
     c = m.shape[1]
-    return m[tensor[range[n]] * float[c] + t]
+    return m[math.tensor[range[n]] * float[c] + t]
 
 --- the rows' classes `t`, whole numbers from 0 to c − 1, one for each of n,
 --- or stop
@@ -659,13 +660,13 @@ fn _classes[t, n, c]
     if len[t] ne n
         halt['one target per row of scores (`n`), got `len[t]`']
     if n gt 0
-        if not (min[t] gte 0.0 and max[t] lt float[c] and max[abs[t - round[t]]] eq 0.0)
+        if not (math.min[t] gte 0.0 and math.max[t] lt float[c] and math.max[math.abs[t - math.round[t]]] eq 0.0)
             halt['a target is a class of `c`, a whole number from 0 to `c - 1`']
     return t
 
 --- the rows' classes where some may be ignored: class 0 stands for those
 fn _classes_or_ignored[t, n, c, ignore_index]
-    return _classes[where[t eq ignore_index, math.zeros[len[t]], t], n, c]
+    return _classes[math.where[t eq ignore_index, math.zeros[len[t]], t], n, c]
 
 --- nll_loss: −w[t] · x[t] of log-probabilities `[N, C]` at each row's
 --- class t (a number is one item's); a row whose target is ignore_index
@@ -683,7 +684,7 @@ fn _nll[m, t, weight, ignore_index]
     c = m.shape[1]
     at = _classes_or_ignored[t, n, c, ignore_index]
     terms = -_picked[m, at] .* (math.zeros[c] + weight)[at]
-    return where[t eq ignore_index, math.zeros[n], terms]
+    return math.where[t eq ignore_index, math.zeros[n], terms]
 
 --- the rows' terms reduced, a mean over the weights of the rows' classes.
 --- Where every row is ignored the mean is 0 / 0, NaN as PyTorch's, and as
@@ -694,10 +695,10 @@ fn _reduce_rows[terms, t, c, weight, ignore_index, reduction, name]
         return _reduce[terms, reduction, name]
     n = len[t]
     ignored = t eq ignore_index
-    if sum[where[ignored, math.zeros[n], math.ones[n]]] eq 0.0
-        return sum[terms] * 0.0 + nan
+    if math.sum[math.where[ignored, math.zeros[n], math.ones[n]]] eq 0.0
+        return math.sum[terms] * 0.0 + math.nan
     w = (math.zeros[c] + weight)[_classes_or_ignored[t, n, c, ignore_index]]
-    return sum[terms] / sum[where[ignored, math.zeros[n], w]]
+    return math.sum[terms] / math.sum[math.where[ignored, math.zeros[n], w]]
 
 --- cross_entropy: the negative log-softmax of each row's scores at its
 --- class (a number is one item's), or against a row of probabilities when
@@ -732,50 +733,50 @@ fn _ce_of_probabilities[logp, p, weight, share]
     q = p
     if share gt 0.0
         q = p * (1.0 - share) + share / float[c]
-    return -sum[logp .* q .* reshape[math.zeros[c] + weight, 1, c], 1]
+    return -math.sum[logp .* q .* math.reshape[math.zeros[c] + weight, 1, c], 1]
 
 fn _ce_of_classes[logp, t, weight, ignore_index, share]
     nll = _nll[logp, t, weight, ignore_index]
     if share eq 0.0
         return nll
     c = logp.shape[1]
-    even = -sum[logp .* reshape[math.zeros[c] + weight, 1, c], 1]
-    return nll * (1.0 - share) + where[t eq ignore_index, math.zeros[len[t]], even] * (share / float[c])
+    even = -math.sum[logp .* math.reshape[math.zeros[c] + weight, 1, c], 1]
+    return nll * (1.0 - share) + math.where[t eq ignore_index, math.zeros[len[t]], even] * (share / float[c])
 
 --- x · ln(y), 0 where x is 0
 fn _xlogy[x, y]
     fx = math.flatten[x]
     fy = math.flatten[y]
     zero = fx eq 0.0
-    return shapes.laid[math.flatten[where[zero, fx * 0.0, fx .* ln[where[zero, fy * 0.0 + 1.0, fy]]]], x.shape]
+    return shapes.laid[math.flatten[math.where[zero, fx * 0.0, fx .* math.ln[math.where[zero, fy * 0.0 + 1.0, fy]]]], x.shape]
 
 --- kl_div: target · (ln target − x) of log-probabilities `x`,
 --- or of log-probabilities on both sides with log_target; reduction
 --- 'batchmean' is the sum over the batch's size
 fn kl_div_each[x, target, log_target = false]
     if log_target
-        return exp[target] .* (target - x)
+        return math.exp[target] .* (target - x)
     return _xlogy[target, target] - target .* x
 
 fn kl_div[x, target, reduction = 'mean', log_target = false]
     terms = kl_div_each[x, target, log_target]
     if reduction eq 'batchmean'
-        return sum[terms] / float[x.shape[0]]
+        return math.sum[terms] / float[x.shape[0]]
     return _reduce[math.flatten[terms], reduction, 'kl_div']
 
 --- poisson_nll_loss: exp(x) − target · x of log-rates, or
 --- x − target · ln(x + eps) of rates; complete (PyTorch's full) adds Stirling's term
 --- where the target is above 1
 fn poisson_nll_loss_each[x, target, log_input = true, complete = false, eps = 0.00000001]
-    terms = exp[x] - target .* x
+    terms = math.exp[x] - target .* x
     if not log_input
-        terms = x - target .* ln[x + eps]
+        terms = x - target .* math.ln[x + eps]
     if not complete
         return terms
     big = target gt 1.0
-    t = where[big, target, _zeros_like[target] + 1.0]
-    stirling = t .* ln[t] - t + ln[t * (2.0 * pi)] * 0.5
-    return terms + where[big, stirling, _zeros_like[target]]
+    t = math.where[big, target, _zeros_like[target] + 1.0]
+    stirling = t .* math.ln[t] - t + math.ln[t * (2.0 * math.pi)] * 0.5
+    return terms + math.where[big, stirling, _zeros_like[target]]
 
 fn poisson_nll_loss[x, target, log_input = true, complete = false, eps = 0.00000001, reduction = 'mean']
     return _reduce[math.flatten[poisson_nll_loss_each[x, target, log_input, complete, eps]], reduction, 'poisson_nll_loss']
@@ -789,9 +790,9 @@ fn gaussian_nll_loss_each[x, target, var, complete = false, eps = 0.000001]
     s = x.shape
     v = shapes.laid[_no_lower[_variances[math.flatten[given], given.shape, s], eps], s]
     d = x - target
-    terms = (ln[v] + d .* d ./ v) * 0.5
+    terms = (math.ln[v] + d .* d ./ v) * 0.5
     if complete
-        return terms + 0.5 * ln[2.0 * pi]
+        return terms + 0.5 * math.ln[2.0 * math.pi]
     return terms
 
 fn gaussian_nll_loss[x, target, var, complete = false, eps = 0.000001, reduction = 'mean']
@@ -800,7 +801,7 @@ fn gaussian_nll_loss[x, target, var, complete = false, eps = 0.000001, reduction
 --- the variances of x's numbers, whose sizes are `s`, flat
 fn _variances[v, given, s]
     if len[v] gt 0
-        if min[v] lt 0.0
+        if math.min[v] lt 0.0
             halt['gaussian_nll_loss: a variance is negative']
     if given eq s
         return v
@@ -810,13 +811,13 @@ fn _variances[v, given, s]
     rows = slice[s, 0, len[s] - 1]
     if not (given eq rows or given eq push[rows, 1])
         halt['gaussian_nll_loss: x is `str[s]` and the variances `str[given]`: one for each number of x, one for each row, or one for all']
-    return math.flatten[reshape[v, len[v], 1] + math.zeros[len[v], n / len[v]]]
+    return math.flatten[math.reshape[v, len[v], 1] + math.zeros[len[v], n / len[v]]]
 
 --- numbers held no lower than eps, their gradient passed on as if they were
 --- not held, as PyTorch's: a variance that falls below eps can grow again
 fn _no_lower[v, eps]
-    low = where[v gt eps, math.zeros[len[v]], v]
-    return where[v gt eps, v, low - _still[low] + eps]
+    low = math.where[v gt eps, math.zeros[len[v]], v]
+    return math.where[v gt eps, v, low - _still[low] + eps]
 
 --- margin_ranking_loss: max(0, −y · (x1 − x2) + margin), y 1 or −1
 fn margin_ranking_loss_each[x1, x2, y, margin = 0.0]
@@ -834,14 +835,14 @@ fn hinge_embedding_loss_each[x, y, margin = 1.0]
     fx = math.flatten[x + shapes.laid[math.zeros[len[math.flatten[y]]], y.shape]]
     fy = math.flatten[y + shapes.laid[math.zeros[len[math.flatten[x]]], x.shape]]
     zero = math.zeros[len[fx]]
-    return shapes.laid[where[fy ne 1.0, _no_less[margin - fx], zero] + where[fy ne -1.0, fx, zero], s]
+    return shapes.laid[math.where[fy ne 1.0, _no_less[margin - fx], zero] + math.where[fy ne -1.0, fx, zero], s]
 
 fn hinge_embedding_loss[x, y, margin = 1.0, reduction = 'mean']
     return _reduce[math.flatten[hinge_embedding_loss_each[x, y, margin]], reduction, 'hinge_embedding_loss']
 
 --- soft_margin_loss: ln(1 + exp(−y · x))
 fn soft_margin_loss_each[x, y]
-    return log1p[exp[-y .* x]]
+    return math.log1p[math.exp[-y .* x]]
 
 fn soft_margin_loss[x, y, reduction = 'mean']
     return _reduce[math.flatten[soft_margin_loss_each[x, y]], reduction, 'soft_margin_loss']
@@ -852,8 +853,8 @@ fn multilabel_soft_margin_loss_each[x, y, weight = 1.0]
     m = _items[math.flatten[x], x.shape]
     t = _items[math.flatten[y], y.shape]
     c = m.shape[1]
-    terms = -(t .* logsigmoid[m] + (1.0 - t) .* logsigmoid[-m]) .* reshape[math.zeros[c] + weight, 1, c]
-    return _per_item[sum[terms, 1] / float[c], x.shape]
+    terms = -(t .* logsigmoid[m] + (1.0 - t) .* logsigmoid[-m]) .* math.reshape[math.zeros[c] + weight, 1, c]
+    return _per_item[math.sum[terms, 1] / float[c], x.shape]
 
 fn multilabel_soft_margin_loss[x, y, weight = 1.0, reduction = 'mean']
     return _reduce[math.flatten[multilabel_soft_margin_loss_each[x, y, weight]], reduction, 'multilabel_soft_margin_loss']
@@ -863,14 +864,14 @@ fn multilabel_soft_margin_loss[x, y, weight = 1.0, reduction = 'mean']
 fn cosine_embedding_loss_each[x1, x2, y, margin = 0.0]
     eps = 0.000000000001
     a = len[x1.shape] - 1
-    inner = math.flatten[sum[x1 .* x2, a]]
-    mag = sqrt[(math.flatten[sum[x1 .* x1, a]] + eps) .* (math.flatten[sum[x2 .* x2, a]] + eps)]
+    inner = math.flatten[math.sum[x1 .* x2, a]]
+    mag = math.sqrt[(math.flatten[math.sum[x1 .* x1, a]] + eps) .* (math.flatten[math.sum[x2 .* x2, a]] + eps)]
     cosine = inner ./ mag
     t = math.flatten[math.zeros[1] + y]
     if len[t] ne len[cosine]
         halt['cosine_embedding_loss: a y for each of `len[cosine]` rows, got `len[t]`']
     zero = math.zeros[len[t]]
-    return where[t eq 1.0, 1.0 - cosine, zero] + where[t eq -1.0, _no_less[cosine - margin], zero]
+    return math.where[t eq 1.0, 1.0 - cosine, zero] + math.where[t eq -1.0, _no_less[cosine - margin], zero]
 
 fn cosine_embedding_loss[x1, x2, y, margin = 0.0, reduction = 'mean']
     return _reduce[cosine_embedding_loss_each[x1, x2, y, margin], reduction, 'cosine_embedding_loss']
@@ -892,7 +893,7 @@ fn triplet_margin_loss_each[anchor, positive, negative, margin = 1.0, p = 2.0, e
     if swap
         other = pairwise_distance[b, c, p, eps]
         nearer = other - far
-        far = where[nearer lt 0.0, other, far]
+        far = math.where[nearer lt 0.0, other, far]
     return _per_item[_no_less[margin + near - far], s]
 
 fn triplet_margin_loss[anchor, positive, negative, margin = 1.0, p = 2.0, eps = 0.000001, swap = false, reduction = 'mean']
@@ -908,13 +909,13 @@ fn multi_margin_loss_each[x, y, p = 1, margin = 1.0, weight = 1.0]
     n = m.shape[0]
     c = m.shape[1]
     t = _classes[math.flatten[math.zeros[1] + y], n, c]
-    own = reshape[_picked[m, t], n, 1]
+    own = math.reshape[_picked[m, t], n, 1]
     gap = relu[m - own + margin]
     if p eq 2
         gap = gap .* gap
-    others = 1.0 - onehot[t, c]
-    w = reshape[(math.zeros[c] + weight)[t], n, 1]
-    return sum[gap .* others .* w, 1] / float[c]
+    others = 1.0 - math.onehot[t, c]
+    w = math.reshape[(math.zeros[c] + weight)[t], n, 1]
+    return math.sum[gap .* others .* w, 1] / float[c]
 
 fn multi_margin_loss[x, y, p = 1, margin = 1.0, weight = 1.0, reduction = 'mean']
     return _reduce[math.flatten[multi_margin_loss_each[x, y, p, margin, weight]], reduction, 'multi_margin_loss']
@@ -985,9 +986,9 @@ fn conv_flat[v, n, c, sizes, wv, outs, kernel, b, stride, pads, dilation, groups
 
 fn _conv_group[xp, t, n, c, plane, wv, g, cg, og, taps]
     pos = windows.columns[t, n, c, plane, g * cg, cg]
-    cols = reshape[xp[pos], pos.shape[0], pos.shape[1]]
-    w = reshape[slice[wv, g * og * cg * taps, (g + 1) * og * cg * taps], og, cg * taps]
-    return cols * transpose[w]
+    cols = math.reshape[xp[pos], pos.shape[0], pos.shape[1]]
+    w = math.reshape[slice[wv, g * og * cg * taps, (g + 1) * og * cg * taps], og, cg * taps]
+    return cols * math.transpose[w]
 
 --- conv_transpose1d[x, w, b, stride, padding, output_padding, groups,
 --- dilation]: the transposed convolution of x `[n, c, l]` with the weight
@@ -1060,23 +1061,23 @@ fn conv_transpose_flat[v, n, c, sizes, wv, outs, kernel, b, stride, padding, out
     for g in range[1, groups]
         y = concat[y, _transposed_group[v, n, c, count, wv, g, cg, og, taps, f, plane], axis = 1]
     bias = math.zeros[outs] + b
-    rows = reshape[y, n * outs, plane] + reshape[bias[windows.channel_of_rows[n, outs]], n * outs, 1]
+    rows = math.reshape[y, n * outs, plane] + math.reshape[bias[windows.channel_of_rows[n, outs]], n * outs, 1]
     return math.flatten[rows]
 
 fn _transposed_group[v, n, c, count, wv, g, cg, og, taps, f, plane]
     pos = windows.channels_last[n, c, count, g * cg, cg]
-    x = reshape[v[pos], pos.shape[0], pos.shape[1]]
-    w = reshape[slice[wv, g * cg * og * taps, (g + 1) * cg * og * taps], cg, og * taps]
+    x = math.reshape[v[pos], pos.shape[0], pos.shape[1]]
+    w = math.reshape[slice[wv, g * cg * og * taps, (g + 1) * cg * og * taps], cg, og * taps]
     cols = x * w
-    return reshape[_summed[concat[math.flatten[cols], math.zeros[1]], f], n, og * plane]
+    return math.reshape[_summed[concat[math.flatten[cols], math.zeros[1]], f], n, og * plane]
 
 --- the numbers of v at each row of positions, added along the row
 fn _summed[v, positions]
-    return sum[reshape[v[positions], positions.shape[0], positions.shape[1]], 1]
+    return math.sum[math.reshape[v[positions], positions.shape[0], positions.shape[1]], 1]
 
 --- the largest number of v at each row of positions
 fn _largest[v, positions]
-    return max[reshape[v[positions], positions.shape[0], positions.shape[1]], 1]
+    return math.max[math.reshape[v[positions], positions.shape[0], positions.shape[1]], 1]
 
 --- unfold[x, kernel_size, dilation, padding, stride]: each window of x
 --- `[n, c, h, w]` (or `[c, h, w]`) as a column, `[n, c·taps, windows]`,
@@ -1202,7 +1203,7 @@ fn max_pool_flat[v, planes, sizes, kernel, stride, padding, dilation, ceil_mode,
     _pool_checks[kernel, stride, padding, dilation, what]
     at = pooled_sizes[sizes, kernel, stride, padding, dilation, ceil_mode, what]
     t = windows.table[sizes, kernel, stride, padding, dilation, at]
-    return _largest[concat[v, tensor[[-inf]]], windows.pooled[t, planes, shapes.product[sizes]]]
+    return _largest[concat[v, math.tensor[[-math.inf]]], windows.pooled[t, planes, shapes.product[sizes]]]
 
 --- avg_pool1d[x, kernel_size, stride, padding, ceil_mode,
 --- count_include_pad]: the mean of each window of each plane (F.avg_pool1d):
@@ -1276,7 +1277,7 @@ fn adaptive_flat[v, planes, sizes, at, how]
     a = windows.adaptive[sizes, at]
     pos = windows.pooled[a.table, planes, shapes.product[sizes]]
     if how eq 'max'
-        return _largest[concat[v, tensor[[-inf]]], pos]
+        return _largest[concat[v, math.tensor[[-math.inf]]], pos]
     out = _summed[concat[v, math.zeros[1]], pos]
     for s in a.lengths
         out = out ./ windows.tiled[s, planes]
@@ -1312,15 +1313,15 @@ fn lp_pool_flat[v, planes, sizes, norm_type, kernel, stride, ceil_mode, what]
     if p eq 2.0
         powered = v .* v
     out = avg_pool_flat[powered, planes, sizes, kernel, stride, windows.each[0, len[sizes], what], ceil_mode, true, 0, what]
-    kept = sign[out] .* relu[abs[out]] * float[shapes.product[kernel]]
+    kept = math.sign[out] .* relu[math.abs[out]] * float[shapes.product[kernel]]
     --- a window whose sum is 0 passes no gradient on, as in PyTorch, where
     --- the root's slope is ∞: the root there is taken of 1, and not kept
     some = kept ne 0.0
-    held = where[some, kept, math.ones[len[kept]]]
+    held = math.where[some, kept, math.ones[len[kept]]]
     root = held .^ (1.0 / p)
     if p eq 2.0
-        root = sqrt[held]
-    return where[some, root, math.zeros[len[kept]] .^ (1.0 / p)]
+        root = math.sqrt[held]
+    return math.where[some, root, math.zeros[len[kept]] .^ (1.0 / p)]
 
 --- pad[x, widths, mode, value]: x with numbers added before and after its
 --- last axes (F.pad): widths names them from the last axis — before and
@@ -1333,7 +1334,7 @@ fn pad[x, widths, mode = 'constant', value = 0.0]
     if mode ne 'constant' and (len[x.shape] lt 2 or len[w] / 2 gt len[x.shape] - 1)
         halt['pad: mode `mode` pads an input of 2 to 5 axes along its last 1 to 3, and was given `len[w]` widths for `len[x.shape]` axes']
     pos = windows.padded[x.shape, w, mode, 'pad']
-    return shapes.laid[concat[math.flatten[x], tensor[[value]]][pos], windows.padded_dims[x.shape, w]]
+    return shapes.laid[concat[math.flatten[x], math.tensor[[value]]][pos], windows.padded_dims[x.shape, w]]
 
 --- pixel_shuffle[x, r]: `[…, c·r², h, w]` laid as `[…, c, h·r, w·r]`, each
 --- r² channels a block of r × r numbers (F.pixel_shuffle)
@@ -1354,7 +1355,7 @@ fn pixel_shuffle[x, r]
             for z in range[w * r]
                 pos = push[pos, float[((ch * r * r + (y % r) * r + z % r) * h + y / r) * w + z / r]]
     lead = shapes.product[slice[dims, 0, k - 3]]
-    at = math.flatten[reshape[tensor[range[lead]] * float[c2 * h * w], lead, 1] + reshape[tensor[pos], 1, len[pos]]]
+    at = math.flatten[math.reshape[math.tensor[range[lead]] * float[c2 * h * w], lead, 1] + math.reshape[math.tensor[pos], 1, len[pos]]]
     return shapes.laid[math.flatten[x][at], concat[slice[dims, 0, k - 3], [c, h * r, w * r]]]
 
 --- pixel_unshuffle[x, r]: `[…, c, h·r, w·r]` laid as `[…, c·r², h, w]`,
@@ -1379,7 +1380,7 @@ fn pixel_unshuffle[x, r]
                     for z in range[w]
                         pos = push[pos, float[(ch * hr + y * r + i) * wr + z * r + j]]
     lead = shapes.product[slice[dims, 0, k - 3]]
-    at = math.flatten[reshape[tensor[range[lead]] * float[c * hr * wr], lead, 1] + reshape[tensor[pos], 1, len[pos]]]
+    at = math.flatten[math.reshape[math.tensor[range[lead]] * float[c * hr * wr], lead, 1] + math.reshape[math.tensor[pos], 1, len[pos]]]
     return shapes.laid[math.flatten[x][at], concat[slice[dims, 0, k - 3], [c * r * r, h, w]]]
 
 --- channel_shuffle[x, groups]: the channels of x `[n, c, …]` dealt from
@@ -1399,7 +1400,7 @@ fn channel_shuffle[x, groups]
         src = (i % groups) * per + i / groups
         for q in range[inner]
             pos = push[pos, float[src * inner + q]]
-    at = math.flatten[reshape[tensor[range[dims[0]]] * float[c * inner], dims[0], 1] + reshape[tensor[pos], 1, len[pos]]]
+    at = math.flatten[math.reshape[math.tensor[range[dims[0]]] * float[c * inner], dims[0], 1] + math.reshape[math.tensor[pos], 1, len[pos]]]
     return shapes.laid[math.flatten[x][at], dims]
 
 --- interpolate[x, size, scale_factor, mode, align_corners]: x `[n, c, …]`
@@ -1422,7 +1423,7 @@ fn interpolate[x, size = 0, scale_factor = 0.0, mode = 'nearest', align_corners 
     sizes = slice[dims, 2, len[dims]]
     scales = []
     at = []
-    given = math.flatten[tensor[[scale_factor]]]
+    given = math.flatten[math.tensor[[scale_factor]]]
     if str[size] ne '0'
         if len[given] ne 1 or given[0] ne 0.0
             halt['interpolate: only one of size or scale_factor should be defined']
@@ -1498,7 +1499,7 @@ fn _nearest_table[sizes, at, scales, mode]
             pos = pos + _nearest_at[here, sizes[a], at[a], scales[a], mode, small] * place
             place = place * sizes[a]
         out = push[out, float[pos]]
-    return reshape[tensor[out], count, 1]
+    return math.reshape[math.tensor[out], count, 1]
 
 --- linear resampling: along each axis the source position, the index
 --- below it and the one after (the same at the edge), and their weights;
@@ -1558,8 +1559,8 @@ fn _linear_resampled[v, planes, sizes, at, scales, align_corners]
                 p = p + i * place
                 place = place * sizes[a]
             pos = push[pos, float[p]]
-    where_read = windows.pooled[reshape[tensor[pos], count, corners], planes, shapes.product[sizes]]
-    at_corners = reshape[v[where_read], where_read.shape[0], corners]
+    where_read = windows.pooled[math.reshape[math.tensor[pos], count, corners], planes, shapes.product[sizes]]
+    at_corners = math.reshape[v[where_read], where_read.shape[0], corners]
     --- the corners, as columns, weighed from the last axis
     weighed = []
     for corner in range[corners]
@@ -1568,7 +1569,7 @@ fn _linear_resampled[v, planes, sizes, at, scales, align_corners]
     for j in range[d]
         a = d - 1 - j
         start = start - at[a]
-        w = windows.tiled[_spread[tensor[slice[highs, start, start + at[a]]], at, a], planes]
+        w = windows.tiled[_spread[math.tensor[slice[highs, start, start + at[a]]], at, a], planes]
         joined = []
         for k in range[len[weighed] / 2]
             joined = push[joined, (1.0 - w) .* weighed[2 * k] + w .* weighed[2 * k + 1]]
@@ -1578,7 +1579,7 @@ fn _linear_resampled[v, planes, sizes, at, scales, align_corners]
 --- a matrix's column c as a vector
 fn _column[mat, c]
     rows = mat.shape[0]
-    return math.flatten[math.flatten[mat][tensor[range[rows]] * float[mat.shape[1]] + float[c]]]
+    return math.flatten[math.flatten[mat][math.tensor[range[rows]] * float[mat.shape[1]] + float[c]]]
 
 --- a vector of axis a's numbers, one for each position of a box of
 --- sizes `at` by its coordinate along a
@@ -1588,7 +1589,7 @@ fn _spread[w, at, a]
     pos = []
     for o in range[count]
         pos = push[pos, float[(o / inner) % at[a]]]
-    return math.flatten[w[tensor[pos]]]
+    return math.flatten[w[math.tensor[pos]]]
 
 --- the recurrent cells ----------------------------------------------------------
 
@@ -1598,7 +1599,7 @@ struct State [h, c]
 --- a step's gates: rows · wᵀ + b, the rows of a matrix or one vector
 fn _gates[rows, w, b]
     ins = w.shape[1]
-    return reshape[rows, len[math.flatten[rows]] / ins, ins] * transpose[w] + b
+    return math.reshape[rows, len[math.flatten[rows]] / ins, ins] * math.transpose[w] + b
 
 --- refuse a cell's step whose input `[n, ins]` or state `[n, hidden]`, or
 --- one vector of each, is not of the width its weight takes, or whose
@@ -1619,7 +1620,7 @@ fn _step_fits[x, h, w_ih, w_hh, what]
 fn _cols[mat, start, count]
     rows = mat.shape[0]
     width = mat.shape[1]
-    return reshape[math.flatten[mat][reshape[tensor[range[rows]] * float[width], rows, 1] + reshape[tensor[range[start, start + count]], 1, count]], rows, count]
+    return math.reshape[math.flatten[mat][math.reshape[math.tensor[range[rows]] * float[width], rows, 1] + math.reshape[math.tensor[range[start, start + count]], 1, count]], rows, count]
 
 --- rnn_tanh_cell[x, h, w_ih, w_hh, b_ih, b_hh]: one step of an Elman
 --- network, tanh(h · w_hhᵀ + b_hh + x · w_ihᵀ + b_ih) — x `[n, ins]`, h
@@ -1642,7 +1643,7 @@ fn lstm_cell[x, h, c, w_ih, w_hh, b_ih = 0.0, b_hh = 0.0]
     _step_fits[x, c, w_ih, w_hh, 'lstm_cell']
     hidden = w_hh.shape[1]
     gates = _gates[h, w_hh, b_hh] + _gates[x, w_ih, b_ih]
-    return lstm_step[gates, reshape[c, len[math.flatten[c]] / hidden, hidden]]
+    return lstm_step[gates, math.reshape[c, len[math.flatten[c]] / hidden, hidden]]
 
 --- lstm_step[gates, c]: an LSTM's step from its gates `[n, 4·hidden]` and
 --- its cell state `[n, hidden]`
@@ -1662,7 +1663,7 @@ fn lstm_step[gates, c]
 fn gru_cell[x, h, w_ih, w_hh, b_ih = 0.0, b_hh = 0.0]
     _step_fits[x, h, w_ih, w_hh, 'gru_cell']
     hidden = w_hh.shape[1]
-    return gru_step[_gates[x, w_ih, b_ih], _gates[h, w_hh, b_hh], reshape[h, len[math.flatten[h]] / hidden, hidden]]
+    return gru_step[_gates[x, w_ih, b_ih], _gates[h, w_hh, b_hh], math.reshape[h, len[math.flatten[h]] / hidden, hidden]]
 
 --- gru_step[gi, gh, h]: a GRU's step from x's gates and h's
 fn gru_step[gi, gh, h]
@@ -1686,10 +1687,10 @@ fn causal_mask[l, s]
     for i in range[l]
         for j in range[s]
             if j gt i
-                out = push[out, 0.0 - inf]
+                out = push[out, 0.0 - math.inf]
             else
                 out = push[out, 0.0]
-    return reshape[tensor[out], l, s]
+    return math.reshape[math.tensor[out], l, s]
 
 --- scaled_dot_product_attention[q, k, v, attn_mask, dropout_p, is_causal,
 --- scale, noise]: softmax(q · kᵀ · scale + mask) · v over the last two
@@ -1781,7 +1782,7 @@ fn _broadcast[given, gdims, dims, what]
             at = at + (rest % dims[a]) * strides[a]
             rest = rest / dims[a]
         pos = push[pos, float[at]]
-    return given[tensor[pos]]
+    return given[math.tensor[pos]]
 
 --- the weights `[l, s]` of an attention's scores: their softmax along each
 --- row, laid in its sizes, so dropout meets a matrix whatever else a
@@ -1790,13 +1791,13 @@ fn _broadcast[given, gdims, dims, what]
 --- scaled_dot_product_attention; its multi_head_attention_forward, asked
 --- for the weights, answers the softmax's NaN
 fn _weights[scores, l, s, safe]
-    top = max[scores, 1]
-    hidden = top lte -inf
-    if not safe or sum[hidden] eq 0
-        return reshape[softmax[scores, 1], l, s]
-    blank = reshape[where[hidden, math.ones[l], math.zeros[l]], l, 1] .* math.ones[l, s]
-    kept = where[blank gt 0.0, math.zeros[l, s], scores]
-    return where[blank gt 0.0, math.zeros[l, s], reshape[softmax[kept, 1], l, s]]
+    top = math.max[scores, 1]
+    hidden = top lte -math.inf
+    if not safe or math.sum[hidden] eq 0
+        return math.reshape[softmax[scores, 1], l, s]
+    blank = math.reshape[math.where[hidden, math.ones[l], math.zeros[l]], l, 1] .* math.ones[l, s]
+    kept = math.where[blank gt 0.0, math.zeros[l, s], scores]
+    return math.where[blank gt 0.0, math.zeros[l, s], math.reshape[softmax[kept, 1], l, s]]
 
 --- each of `count` attentions over flat q `[count, l, e]`, k `[count, s,
 --- e]` and v `[count, s, ev]` with the flat mask `[count, l, s]`: the
@@ -1807,13 +1808,13 @@ fn _attended[qv, kv, vv, mask, count, l, s, emb, ev, by, p, keep, safe]
     outs = []
     ws = []
     for b in range[count]
-        qb = reshape[slice[qv, b * l * emb, (b + 1) * l * emb], l, emb]
-        kb = reshape[slice[kv, b * s * emb, (b + 1) * s * emb], s, emb]
-        vb = reshape[slice[vv, b * s * ev, (b + 1) * s * ev], s, ev]
-        scores = (qb * by) * transpose[kb] + reshape[slice[mask, b * l * s, (b + 1) * l * s], l, s]
+        qb = math.reshape[slice[qv, b * l * emb, (b + 1) * l * emb], l, emb]
+        kb = math.reshape[slice[kv, b * s * emb, (b + 1) * s * emb], s, emb]
+        vb = math.reshape[slice[vv, b * s * ev, (b + 1) * s * ev], s, ev]
+        scores = (qb * by) * math.transpose[kb] + math.reshape[slice[mask, b * l * s, (b + 1) * l * s], l, s]
         w = _weights[scores, l, s, safe]
         if p gt 0.0
-            w = reshape[math.flatten[dropout[w, p, true, slice[keep, b * l * s, (b + 1) * l * s]]], l, s]
+            w = math.reshape[math.flatten[dropout[w, p, true, slice[keep, b * l * s, (b + 1) * l * s]]], l, s]
         outs = push[outs, math.flatten[w * vb]]
         ws = push[ws, math.flatten[w]]
     return Attention[math.flatten[math.stack[outs]], math.flatten[math.stack[ws]]]
@@ -1825,7 +1826,7 @@ fn _heads[x, rows, n, h, hd]
     firsts = []
     for b in range[n * h]
         firsts = push[firsts, float[(b / h) * emb + (b % h) * hd]]
-    pos = reshape[tensor[firsts], n * h, 1, 1] + reshape[tensor[range[rows]] * float[n * emb], 1, rows, 1] + reshape[tensor[range[hd]], 1, 1, hd]
+    pos = math.reshape[math.tensor[firsts], n * h, 1, 1] + math.reshape[math.tensor[range[rows]] * float[n * emb], 1, rows, 1] + math.reshape[math.tensor[range[hd]], 1, 1, hd]
     return math.flatten[x][math.flatten[pos]]
 
 --- the heads' outputs `[n·h, rows, hd]`, flat, joined back as rows of
@@ -1835,17 +1836,17 @@ fn _joined_heads[o, rows, n, h, hd]
     for i in range[rows]
         for nb in range[n]
             firsts = push[firsts, float[nb * h * rows * hd + i * hd]]
-    pos = reshape[tensor[firsts], rows * n, 1, 1] + reshape[tensor[range[h]] * float[rows * hd], 1, h, 1] + reshape[tensor[range[hd]], 1, 1, hd]
-    return reshape[o[math.flatten[pos]], rows * n, h * hd]
+    pos = math.reshape[math.tensor[firsts], rows * n, 1, 1] + math.reshape[math.tensor[range[h]] * float[rows * hd], 1, h, 1] + math.reshape[math.tensor[range[hd]], 1, 1, hd]
+    return math.reshape[o[math.flatten[pos]], rows * n, h * hd]
 
 --- rows `[s·n, e]` (each position's, batch by batch) with one position
 --- more: `extra` (e numbers) for every batch
 fn _with_row[x, n, emb, extra]
-    return concat[x, reshape[windows.tiled[extra, n], n, emb]]
+    return concat[x, math.reshape[windows.tiled[extra, n], n, emb]]
 
 --- x laid `[rows, cols]`, flat, with k zeros after each row
 fn _padded[x, rows, cols, k]
-    return math.flatten[concat[reshape[x, rows, cols], math.zeros[rows, k], axis = 1]]
+    return math.flatten[concat[math.reshape[x, rows, cols], math.zeros[rows, k], axis = 1]]
 
 --- a padding mask `[n, s]`, flat, as each head's rows meet it: `[n, h, l,
 --- s]` (PyTorch's view(n, 1, 1, s).expand(-1, h, -1, -1))
@@ -1932,19 +1933,19 @@ fn multi_head_flat[q, k, v, l, s, n, emb, kdim, vdim, heads, pr, zero_attn, p, m
     wk = math.zeros[emb, kdim]
     wv = math.zeros[emb, vdim]
     if len[pr.in_w] gt 0
-        wq = reshape[slice[pr.in_w, 0, emb * emb], emb, emb]
-        wk = reshape[slice[pr.in_w, emb * emb, 2 * emb * emb], emb, emb]
-        wv = reshape[slice[pr.in_w, 2 * emb * emb, 3 * emb * emb], emb, emb]
+        wq = math.reshape[slice[pr.in_w, 0, emb * emb], emb, emb]
+        wk = math.reshape[slice[pr.in_w, emb * emb, 2 * emb * emb], emb, emb]
+        wv = math.reshape[slice[pr.in_w, 2 * emb * emb, 3 * emb * emb], emb, emb]
     else
-        wq = reshape[pr.q_w, emb, emb]
-        wk = reshape[pr.k_w, emb, kdim]
-        wv = reshape[pr.v_w, emb, vdim]
+        wq = math.reshape[pr.q_w, emb, emb]
+        wk = math.reshape[pr.k_w, emb, kdim]
+        wv = math.reshape[pr.v_w, emb, vdim]
     bias = pr.in_b
     if len[bias] eq 0
         bias = math.zeros[3 * emb]
-    qp = linear[reshape[q, l * n, emb], wq, slice[bias, 0, emb]]
-    kp = linear[reshape[k, s * n, kdim], wk, slice[bias, emb, 2 * emb]]
-    vp = linear[reshape[v, s * n, vdim], wv, slice[bias, 2 * emb, 3 * emb]]
+    qp = linear[math.reshape[q, l * n, emb], wq, slice[bias, 0, emb]]
+    kp = linear[math.reshape[k, s * n, kdim], wk, slice[bias, emb, 2 * emb]]
+    vp = linear[math.reshape[v, s * n, vdim], wv, slice[bias, 2 * emb, 3 * emb]]
     --- the masks, and bias_k and bias_v after the keys and values
     groups = masks.groups
     amv = masks.attention
@@ -1984,7 +1985,7 @@ fn multi_head_flat[q, k, v, l, s, n, emb, kdim, vdim, heads, pr, zero_attn, p, m
     ob = pr.out_b
     if len[ob] eq 0
         ob = math.zeros[emb]
-    out = math.flatten[linear[_joined_heads[weighed.output, l, n, h, hd], reshape[pr.out_w, emb, emb], ob]]
+    out = math.flatten[linear[_joined_heads[weighed.output, l, n, h, hd], math.reshape[pr.out_w, emb, emb], ob]]
     if not need_weights
         return Attention[out, math.zeros[0]]
     if average

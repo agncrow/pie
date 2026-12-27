@@ -35,10 +35,11 @@ fn config[block_size = 1024, vocab_size = 50304, n_layer = 12, n_head = 12, n_em
 --- a GPT: its configuration and its layers, named as nanoGPT's modules
 struct GPT [config, layers]
 
---- gpt[config]: the model nanoGPT's GPT(config) builds, without its
---- numbers (`parameters` draws them, `load` reads a checkpoint's)
-fn gpt[config]
-    c = config
+--- gpt[given]: the model nanoGPT's GPT(config) builds of a configuration
+--- (`config` answers one), without its numbers (`parameters` draws them,
+--- `load` reads a checkpoint's)
+fn gpt[given]
+    c = given
     e = c.n_embd
     blocks = []
     for i in range[c.n_layer]
@@ -134,38 +135,38 @@ fn parameters[net, g]
     at = _made_linear[at, e, v, false]
     --- _init_weights, as apply meets the modules: wte, wpe, each block's
     --- c_attn, c_proj, c_fc and c_proj, then lm_head, whose weight is wte's
-    state = map[]
+    made = map[]
     d = rng.normal[at, v * e, 0.0, 0.02]
     d = rng.normal[d.generator, c.block_size * e, 0.0, 0.02]
-    state['transformer.wpe.weight'] = d.values
+    made['transformer.wpe.weight'] = d.values
     for i in range[c.n_layer]
         d = rng.normal[d.generator, 3 * e * e, 0.0, 0.02]
-        state['transformer.h.`i`.attn.c_attn.weight'] = d.values
+        made['transformer.h.`i`.attn.c_attn.weight'] = d.values
         d = rng.normal[d.generator, e * e, 0.0, 0.02]
         d = rng.normal[d.generator, 4 * e * e, 0.0, 0.02]
-        state['transformer.h.`i`.mlp.c_fc.weight'] = d.values
+        made['transformer.h.`i`.mlp.c_fc.weight'] = d.values
         d = rng.normal[d.generator, 4 * e * e, 0.0, 0.02]
     d = rng.normal[d.generator, v * e, 0.0, 0.02]
-    state['transformer.wte.weight'] = d.values
+    made['transformer.wte.weight'] = d.values
     --- the residual projections again, smaller for a deeper model
     small = 0.02 / sqrt[2.0 * float[c.n_layer]]
     for i in range[c.n_layer]
         d = rng.normal[d.generator, e * e, 0.0, small]
-        state['transformer.h.`i`.attn.c_proj.weight'] = d.values
+        made['transformer.h.`i`.attn.c_proj.weight'] = d.values
         d = rng.normal[d.generator, 4 * e * e, 0.0, small]
-        state['transformer.h.`i`.mlp.c_proj.weight'] = d.values
+        made['transformer.h.`i`.mlp.c_proj.weight'] = d.values
     --- a norm's weight 1, every bias 0
     for p in nn.named[net.layers]
-        if not (p.path in state)
+        if not (p.path in made)
             n = 1
             for size in p.dims
                 n = n * size
             pieces = split[p.path, '.']
             if pieces[len[pieces] - 1] eq 'bias'
-                state[p.path] = m.zeros[n]
+                made[p.path] = m.zeros[n]
             else
-                state[p.path] = m.ones[n]
-    return rng.Floats[nn.from_state[net.layers, state], d.generator]
+                made[p.path] = m.ones[n]
+    return rng.Floats[nn.from_state[net.layers, made], d.generator]
 
 --- a linear layer made (nn.Linear's reset_parameters): its weight's kaiming
 --- uniform, then its bias's uniform, both within ±1/√ins; the generator
@@ -177,13 +178,13 @@ fn _made_linear[g, ins, outs, bias]
         return d.generator
     return rng.uniform[d.generator, outs, -bound, bound].generator
 
---- load[net, state]: theta from a nanoGPT checkpoint's state, by name
+--- load[net, saved]: theta from a nanoGPT checkpoint's state, by name
 --- (nn.from_state). The embedding's weight and lm_head's are one tensor:
 --- wte's name is read, and lm_head's where the checkpoint has that one
 --- alone, as safetensors' save_model writes it (a file keeps no tensor
 --- twice)
-fn load[net, state]
-    held = state
+fn load[net, saved]
+    held = saved
     if 'transformer.wte.weight' not in held and 'lm_head.weight' in held
         held['transformer.wte.weight'] = held['lm_head.weight']
     return nn.from_state[net.layers, held]

@@ -45,7 +45,7 @@ made = model.generate[net, fitted.opt.theta, prompt, 100, rng.manual_seed[42], t
   `text_of[ids, vocabulary]`.
 - `model.co` — nanoGPT's `model.py`: `config[…]` (GPTConfig, GPT-2's
   defaults), `gpt[config]` (the modules), `parameters[net, g]` (the numbers
-  `GPT(config)` draws from a torch generator), `load[net, state]` and
+  `GPT(config)` draws from a torch generator), `load[net, saved]` and
   `state[net, theta]` (a checkpoint by nanoGPT's names, `lm_head.weight`
   tied to `transformer.wte.weight`: either name is read), `logits[net,
   theta, idx, noise]`, `loss[net, theta, idx, targets, noise]`,
