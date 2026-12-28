@@ -321,15 +321,6 @@ fn multinomial[g, weights, n, replacement = false]
         return Ints[out, drawn.generator]
     q = exponential[g, k, 1.0]
     ratio = m.flatten[w ./ q.values]
-    out = []
-    taken = []
-    for i in range[k]
-        taken = push[taken, false]
-    for r in range[n]
-        best = -1
-        for i in range[k]
-            if not taken[i] and (best lt 0 or ratio[i] gt ratio[best])
-                best = i
-        taken[best] = true
-        out = push[out, best]
-    return Ints[out, q.generator]
+    --- (sorted once: the largest looked for anew for each draw took minutes
+    --- to draw a set of a hundred thousand without putting back)
+    return Ints[slice[m.argsort[0.0 - ratio], 0, n], q.generator]
